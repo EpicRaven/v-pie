@@ -15,6 +15,7 @@ export const TOOL_GROUPS: Record<string, string[]> = {
   ask: ["ask_human"],
   review: ["review_comment"],
   skills: ["use_skill"],
+  remote: ["remote_exec", "remote_read_file"],
 };
 
 /** The default squad. Models are editable per agent once you add a key and fetch models.

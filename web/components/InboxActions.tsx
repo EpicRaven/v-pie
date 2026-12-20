@@ -84,7 +84,7 @@ export function InboxActions({ item, onDone, full }: { item: InboxItem; onDone?:
 
   const isBudget = item.kind === "budget";
   return <div style={{ marginTop: 10 }}>
-    {!full && d.command && <div className="toolcard"><span className="k">$</span> {d.command}</div>}
+    {!full && d.command && <div className="toolcard">{d.machine && <span className="k">{d.target ?? d.machine}</span>}<span className="k">$</span> {d.command}</div>}
     {!full && d.path && <div className="toolcard"><span className="k">write</span> {d.path}</div>}
     {!full && (d.policyReason || d.reason) && <div className="hint" style={{ marginTop: 6 }}>{d.reason ? `${name(item.agent)}: “${d.reason}” · ` : ""}{d.policyReason}</div>}
     {err && <div className="err-box" style={{ marginTop: 8 }}>{err}</div>}

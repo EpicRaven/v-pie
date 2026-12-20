@@ -208,6 +208,62 @@ console.log("connectors");
   srv.close();
 }
 
+console.log("remote machines (ssh)");
+{
+  const ssh2 = (await import("ssh2")).default;
+  const { executeTool } = await import("../src/tools.js");
+  const { fingerprint, trustMachine } = await import("../src/machines.js");
+  const hostKey = ssh2.utils.generateKeyPairSync("ed25519");
+  let authorized: any = null; const ran: string[] = [];
+  const srv = new ssh2.Server({ hostKeys: [hostKey.private] }, (client: any) => {
+    client.on("authentication", (ctx: any) => {
+      const k = authorized;
+      if (ctx.method === "publickey" && ctx.username === "dev" && k && ctx.key.algo === k.type && Buffer.compare(ctx.key.data, k.getPublicSSH()) === 0
+        && (!ctx.signature || k.verify(ctx.blob, ctx.signature, ctx.hashAlgo))) return ctx.accept();
+      ctx.reject(["publickey"]);
+    }).on("ready", () => client.on("session", (accept: any) => accept().on("exec", (acc: any, _rej: any, info: any) => {
+      const st = acc(); ran.push(info.command); st.write(`ran: ${info.command}\n`); st.exit(0); st.end();
+    }))).on("error", () => {});
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  const port = (srv.address() as any).port;
+
+  const add = await api("POST", "/api/machines", { id: "lab", label: "Lab box", host: "127.0.0.1", port, user: "dev", auth: "key", generateKey: true });
+  ok(add.status === 200 && add.body.publicKey?.startsWith("ssh-ed25519 ") && !JSON.stringify(add.body).includes("PRIVATE KEY"), "V-Pie generates a key and only ever returns the public half");
+  authorized = ssh2.utils.parseKey(add.body.publicKey); // the user pastes it into authorized_keys
+  const expected = fingerprint((ssh2.utils.parseKey(hostKey.public) as any).getPublicSSH());
+  const probe = (await api("POST", "/api/machines/lab/probe")).body;
+  ok(probe.fingerprint === expected && !probe.trusted && ran.length === 0, "first contact shows the host key fingerprint and runs nothing");
+
+  const auto = (await api("POST", "/api/automations", { name: "Nightly disk check", trigger: { type: "webhook" }, brief: "Check disk space on the lab box", machines: ["lab", "ghost"] })).body;
+  ok(JSON.stringify(auto.machines) === '["lab"]', "automations keep only machines that exist");
+  const sq = (await api("POST", `/api/automations/${auto.id}/run`)).body.squadId;
+  const job = (squad: string) => ({ id: "j", squadId: squad, agentId: "forge", taskId: null, prompt: "", kind: "work" }) as any;
+  ok((await executeTool(job(sq), "remote_exec", { machine: "lab", command: "df -h", reason: "x" })).content.includes("isn't trusted"), "an untrusted machine can't be used");
+
+  const trusted = (await api("POST", "/api/machines/lab/trust", { fingerprint: expected })).body;
+  ok(trusted.trusted && trusted.os?.includes("uname"), "after you trust the fingerprint V-Pie connects with the generated key");
+
+  const pending = executeTool(job(sq), "remote_exec", { machine: "lab", command: "df -h /", reason: "check disk" });
+  let item: any; for (let i = 0; i < 100 && !item; i++) { await new Promise((r) => setTimeout(r, 20)); item = (await api("GET", "/api/inbox?status=pending")).body.find((x: any) => x.detail?.machine === "lab"); }
+  ok(item && !ran.includes("df -h /"), "mode 'ask': the command waits in your Inbox first");
+  await api("POST", `/api/inbox/${item.id}/resolve`, { decision: "approved" });
+  ok((await pending).content.includes("ran: df -h /"), "once approved it runs on the machine over SSH");
+
+  await api("PATCH", "/api/machines/lab", { mode: "safe" });
+  ok((await executeTool(job(sq), "remote_exec", { machine: "lab", command: "ls /var/log", reason: "x" })).content.includes("ran: ls /var/log"), "mode 'safe': read-only commands run on their own");
+  ok((await executeTool(job(sq), "remote_read_file", { machine: "lab", path: "/etc/it's" })).content.includes(`'/etc/it'\\''s'`), "remote file reads quote the path");
+  const blocked = await executeTool(job(sq), "remote_exec", { machine: "lab", command: ["rm", "-rf", "/"].join(" "), reason: "x" });
+  ok(blocked.isError && !ran.some((c) => c.startsWith("rm")), "destructive commands are blocked on machines too");
+  const other = await executeTool(job(squadId), "remote_exec", { machine: "lab", command: "ls", reason: "x" });
+  ok(other.isError && other.content.includes("no remote machines"), "a squad without a grant can't reach the machine");
+
+  trustMachine("lab", "SHA256:" + "A".repeat(43));
+  const swapped = await executeTool(job(sq), "remote_exec", { machine: "lab", command: "ls", reason: "x" });
+  ok(swapped.isError && swapped.content.includes("host key changed"), "a host presenting a different key is refused");
+  srv.close();
+}
+
 console.log(`\n${passed} checks passed`);
 await app.close();
 process.exit(0);

@@ -32,6 +32,11 @@ function describe(a: Audit, name: (id: string) => string): string {
     case "checkpoint.restored": return `Restored checkpoint “${d.label ?? ""}”`;
     case "automation.saved": return `Saved automation ${d.name ?? ""}`;
     case "automation.deleted": return "Deleted an automation";
+    case "machine.added": return `Added remote machine ${d.id} (${d.host})`;
+    case "machine.updated": return `Changed remote machine ${d.id}${d.mode ? ` · mode ${d.mode}` : ""}${d.everywhere !== undefined ? ` · any squad ${d.everywhere ? "on" : "off"}` : ""}`;
+    case "machine.removed": return `Removed remote machine ${d.id}`;
+    case "machine.trusted": return `Trusted ${d.id}'s host key ${String(d.fingerprint).slice(0, 20)}…`;
+    case "machine.exec": return `Ran \`${d.command}\` on ${d.machine}`;
     case "automation.fired": return `Automation started a run (${d.reason ?? "schedule"})`;
     case "skill.installed": return `Installed skill ${d.id}`;
     case "skill.removed": return `Uninstalled skill ${d.id}`;

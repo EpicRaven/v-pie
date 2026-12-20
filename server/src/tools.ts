@@ -13,6 +13,8 @@ import { onMentions, onSubtasksCreated } from "./orchestrator.js";
 import { checkCommand, checkTool, type Autonomy } from "./policy.js";
 import { runCommand, safePath, workspaceDir } from "./sandbox.js";
 import { getTask, updateTask } from "./tasks.js";
+import { decideRemote, machinesFor, machinesLine, runRemote, shellQuote } from "./machines.js";
+import { audit } from "./settings.js";
 import type { Job } from "./types.js";
 
 type Tool = Anthropic.Beta.BetaTool;
@@ -35,6 +37,9 @@ export const TOOLS: Tool[] = [
     input_schema: obj({ query: { type: "string" } }, []) },
   { name: "remember", description: "Record a decision (kind decision) or a procedure that worked (kind skill). scope squad applies now; scope workspace is proposed to the user for every squad.",
     input_schema: obj({ decision: { type: "string" }, title: { type: "string" }, kind: { type: "string", enum: ["decision", "skill"] }, scope: { type: "string", enum: ["squad", "workspace"] } }, ["decision"]) },
+  { name: "remote_exec", description: "Run a shell command on one of the user's remote machines over SSH (only machines this squad may use; they're listed in your brief). The user's policy may make it wait for approval. Output is capped.",
+    input_schema: obj({ machine: { type: "string" }, command: { type: "string" }, reason: { type: "string" } }, ["machine", "command", "reason"]) },
+  { name: "remote_read_file", description: "Read a text file on one of the user's remote machines over SSH.", input_schema: obj({ machine: { type: "string" }, path: { type: "string" } }, ["machine", "path"]) },
   { name: "request_connection", description: "Ask Plug to get an external service connected (e.g. stripe, resend, github). Plug asks the user. Blocks your lane until connected or denied.",
     input_schema: obj({ service: { type: "string" }, capability: { type: "string" }, reason: { type: "string" } }, ["service", "capability", "reason"]) },
   { name: "review_comment", description: "Leave a review comment on a line of a workspace file. The author sees it in Review.",
@@ -141,6 +146,12 @@ export async function executeTool(job: Job, name: string, input: any): Promise<T
       return { content: r.decision === "answered" ? `User answered: ${r.response}` : `User ${r.decision} the question. ${r.response ?? ""}` };
     }
     case "request_connection": return requestViaPlug(job, input);
+    case "remote_exec": return runOnMachine(job, String(input.machine ?? ""), String(input.command ?? ""), String(input.reason ?? ""));
+    case "remote_read_file": {
+      const p = String(input.path ?? "");
+      if (!p || p.length > 1024) return { content: "path is required", isError: true };
+      return runOnMachine(job, String(input.machine ?? ""), `head -c ${limits().readFileChars} -- ${shellQuote(p)}`, `read ${p}`, true);
+    }
     case "use_skill": {
       const wanted = String(input.name ?? "").toLowerCase();
       const id = (agent?.skills ?? []).find((s) => s.toLowerCase().endsWith("/" + wanted) || getInstalled(s)?.name.toLowerCase() === wanted || s.toLowerCase() === wanted);
@@ -190,6 +201,41 @@ async function runViaHook(job: Job, cmd: string, reason: string, fresh: boolean)
   emit(squadId, "tool.finished", "hook", { for: agentId, command: cmd, exitCode: res.exitCode, cached: res.cached, ms: res.ms,
     preview: res.output.slice(-600) });
   return { content: `exit ${res.exitCode}${res.cached ? " (cached)" : ""}\n${res.output}`, isError: res.exitCode !== 0 };
+}
+
+/** Remote machines: same flow as Hook, with the machine's mode on top of the workspace policy. */
+async function runOnMachine(job: Job, machineId: string, cmd: string, reason: string, isRead = false): Promise<ToolOutcome> {
+  const { squadId, agentId } = job;
+  const allowed = machinesFor(squadId);
+  const m = allowed.find((x) => x.id === machineId.toLowerCase());
+  if (!m) return { content: allowed.length ? `No machine "${machineId}" for this squad. Use one of: ${machinesLine(allowed)}` : "This squad has no remote machines. The user grants them per automation in Automations, or marks one 'any squad' in Remote machines.", isError: true };
+  if (!m.hostKey) return { content: `${m.label}'s host key isn't trusted yet. Ask the user to trust it in Remote machines.`, isError: true };
+  if (!cmd.trim() || cmd.length > 4000) return { content: "command is empty or too long", isError: true };
+  const pol = isRead && m.mode !== "ask" ? { action: "allow" as const, risk: "low" as const, reason: "file read", category: "shell" as const } : decideRemote(m, cmd, getAgent(agentId)?.autonomy ?? "default");
+  emit(squadId, "tool.requested", agentId, { to: "hook", command: cmd, machine: m.id, reason, policy: pol });
+  if (pol.action === "block") {
+    emit(squadId, "tool.blocked", "hook", { for: agentId, command: cmd, machine: m.id, reason: pol.reason });
+    return { content: `Blocked by policy: ${pol.reason}. Find another way.`, isError: true };
+  }
+  const approvalKey = `${job.taskId}|${m.id}|${cmd}`;
+  if (pol.action === "ask" && !taskApprovals.has(approvalKey)) {
+    const { wait } = createItem(squadId, "approval", agentId, `Run \`${cmd}\` on ${m.label}`,
+      { command: cmd, machine: m.id, machineLabel: m.label, target: `${m.user}@${m.host}`, reason, policyReason: pol.reason, category: pol.category, taskId: job.taskId }, pol.risk === "low" ? "medium" : pol.risk);
+    const r = await blockOn(job, wait, "waiting for approval");
+    if (r.decision !== "approved") return { content: `The user denied this command. ${r.response ?? ""}`, isError: true };
+    if (r.data?.scope === "task" && job.taskId) taskApprovals.add(approvalKey);
+  }
+  emit(squadId, "tool.started", "hook", { for: agentId, command: cmd, machine: m.id });
+  audit("machine.exec", agentId, { machine: m.id, command: cmd.slice(0, 300), squadId });
+  try {
+    const res = await runRemote(m.id, cmd);
+    emit(squadId, "tool.finished", "hook", { for: agentId, command: cmd, machine: m.id, machineLabel: m.label, exitCode: res.exitCode, cached: false, ms: res.ms, preview: res.output.slice(-600) });
+    return { content: `[${m.label}] exit ${res.exitCode}\n${res.output}`, isError: res.exitCode !== 0 };
+  } catch (e) {
+    const msg = (e as Error).message;
+    emit(squadId, "tool.finished", "hook", { for: agentId, command: cmd, machine: m.id, machineLabel: m.label, exitCode: 255, cached: false, ms: 0, preview: msg });
+    return { content: `Could not reach ${m.label}: ${msg}`, isError: true };
+  }
 }
 
 /** Plug: turn a capability gap into a Connect card for the user. */

@@ -71,12 +71,12 @@ function Detail({ item, onOpen }: { item: InboxItem; onOpen: () => void }) {
     <div className="row" style={{ alignItems: "flex-start" }}>
       <Avatar id={who} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 16, fontWeight: 650 }}>{item.kind === "approval" ? (d.command ? `Run ${d.command}` : `Write ${d.path}`) : item.title}</div>
+        <div style={{ fontSize: 16, fontWeight: 650 }}>{item.kind === "approval" ? (d.command ? `Run ${d.command}${d.machine ? ` on ${d.machineLabel ?? d.machine}` : ""}` : `Write ${d.path}`) : item.title}</div>
         <div className="muted" style={{ fontSize: 12.5 }}>Requested by {name(who)}{item.kind === "approval" ? " via Hook" : item.kind === "connection" ? " via Plug" : ""} · {item.squadTitle} · {since(item.ts)}</div>
       </div>
       {item.kind === "approval" && risk(item.risk)}
     </div>
-    {d.command && <div className="code" style={{ marginTop: 14 }}><span className="k">$</span> {d.command}</div>}
+    {d.command && <div className="code" style={{ marginTop: 14 }}>{d.target && <span className="k">{d.target} </span>}<span className="k">$</span> {d.command}</div>}
     {(item.kind === "approval" || item.kind === "budget") && <div className="grid2" style={{ marginTop: 14 }}>
       <div className="card pad"><div className="sec-t">Why it's flagged</div>
         <ul style={{ paddingLeft: 16, fontSize: 12.5, lineHeight: 1.7 }}>

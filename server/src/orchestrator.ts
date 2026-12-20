@@ -1,5 +1,6 @@
 import { getAgent, llmAgents } from "./agents.js";
 import { emit } from "./bus.js";
+import { grantMachines, machinesFor, machinesLine } from "./machines.js";
 import { config } from "./config.js";
 import { db, uid } from "./db.js";
 import { snapshot } from "./checkpoints.js";
@@ -42,8 +43,11 @@ const rosterLine = () => llmAgents().filter((a) => a.id !== "atlas")
   .map((a) => `${a.id}: ${a.role}${a.tasks?.length ? ` (claims: ${a.tasks.join(", ")})` : ""}`).join("; ");
 
 /** User (or an automation) drops a task → a new squad run → Atlas plans it. */
-export function dropTask(text: string, title?: string, opts: { origin?: string; by?: string } = {}): string {
+const machinesNote = (squadId: string) => { const ms = machinesFor(squadId); return ms.length ? `\n\nRemote machines this squad may use (remote_exec / remote_read_file): ${machinesLine(ms)}.` : ""; };
+
+export function dropTask(text: string, title?: string, opts: { origin?: string; by?: string; machines?: string[] } = {}): string {
   const { squadId, title: t } = createSquad(text, title, "task", opts.origin ?? null, opts.by ?? "you");
+  if (opts.machines?.length) grantMachines(squadId, opts.machines); // before Atlas's first turn
   emit(squadId, "post", opts.by ?? "you", { text, mentions: ["atlas"] });
   createTask({ squadId, parentId: null, title: t, detail: text, agent: "atlas", stage: "plan" });
   enqueue({ squadId, agentId: "atlas", taskId: null, kind: "plan",
@@ -85,7 +89,7 @@ export function onSubtasksCreated(squadId: string, subs: { title: string; detail
 function startWork(t: Task, evalRun = false) {
   enqueue({ squadId: t.squadId, agentId: t.agent, taskId: t.id, kind: "work", eval: evalRun,
     prompt: `Your task (id ${t.id}): ${t.title}\nDetails: ${t.detail}\n\nDo the work in the shared workspace, keep the squad posted, and mark the task done with update_task when finished.` +
-      (evalRun ? "" : brief(t.squadId, t.agent, t.id, `${t.title} ${t.detail}`)) });
+      (evalRun ? "" : brief(t.squadId, t.agent, t.id, `${t.title} ${t.detail}`) + machinesNote(t.squadId)) });
 }
 
 const mentionJobs = new Map<string, number>();

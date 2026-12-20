@@ -9,7 +9,7 @@ import { useStore } from "@/lib/store";
 const TASKS = ["Copy & content", "Release notes", "SEO meta", "Emails", "Docs", "UI components", "API endpoints", "Data models", "Tests", "Code review", "Research", "Migrations"];
 const TOOLS: [string, string, string][] = [["files.read", "fs.read", "Read files in the squad workspace"], ["files.write", "fs.write", "Write files (Governance may ask first)"],
   ["shell", "shell", "Run commands through Hook"], ["memory", "memory", "Read and propose memory"], ["connections", "ask Plug", "Ask Plug to connect MCP tools"],
-  ["ask", "ask you", "Tag you with questions"], ["review", "review", "Leave review comments"], ["skills", "skills", "Load attached skills"]];
+  ["ask", "ask you", "Tag you with questions"], ["review", "review", "Leave review comments"], ["skills", "skills", "Load attached skills"], ["remote", "remote", "Run commands on your machines over SSH"]];
 const AUTONOMY: [Agent["autonomy"] & string, string][] = [["strict", "Ask every step"], ["default", "Ask for risky actions"], ["auto", "Full auto"]];
 const STEPS = ["Identity", "Skills & tools", "Model & guardrails"];
 

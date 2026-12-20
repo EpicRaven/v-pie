@@ -7,7 +7,7 @@ import { del, post, type Agent } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import { useStore } from "@/lib/store";
 
-const TOOL_LABEL: Record<string, string> = { "files.read": "fs.read", "files.write": "fs.write", shell: "shell.run", memory: "memory", connections: "ask Plug", ask: "ask you", review: "review", skills: "skills" };
+const TOOL_LABEL: Record<string, string> = { "files.read": "fs.read", "files.write": "fs.write", shell: "shell.run", memory: "memory", connections: "ask Plug", ask: "ask you", review: "review", skills: "skills", remote: "ssh" };
 const AUTONOMY: Record<string, string> = { strict: "Ask every step", default: "Ask for risky actions", auto: "Full auto in sandbox" };
 type Stats = Record<string, { posts: number; shared: number; toolCalls: number; success: number | null; modelCalls: number; cacheHits: number; cost: number; tagged: number; squads: number; mostTagged: boolean; talksTo: string[] }>;
 

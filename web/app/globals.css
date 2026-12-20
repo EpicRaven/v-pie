@@ -444,3 +444,10 @@ details.more summary::-webkit-details-marker { display: none }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important }
 }
+
+/* Remote machines */
+.mcard { display: flex; flex-direction: column; gap: 10px; animation: rise .3s ease both }
+.mstep { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #FAFAFA; font-size: 13px }
+.mpick { display: flex; flex-wrap: wrap; gap: 6px }
+.mpick button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; background: #fff; color: var(--ink2) }
+.mpick button.on { border-color: var(--acc-b); background: var(--acc-s); color: var(--acc) }

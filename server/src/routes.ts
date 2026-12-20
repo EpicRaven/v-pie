@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { agentVersions, deleteAgent, getAgent, listAgents, rollbackAgent, saveAgent, TOOL_GROUPS } from "./agents.js";
+import { deleteMachine, listMachines, probeMachine, saveMachine, trustMachine, updateMachine, type MachineInput, type MachineMode } from "./machines.js";
 import { deleteAutomation, draftFromText, fire, getAutomation, listAutomations, saveAutomation, setEnabled } from "./automations.js";
 import { emit, parseMentions, recentEvents } from "./bus.js";
 import { listCheckpoints, restore } from "./checkpoints.js";
@@ -28,7 +29,7 @@ const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".ht
   ".gif": "image/gif", ".webp": "image/webp", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".pdf": "application/pdf" };
 
 const AUDIT_TYPES = ["hold.started", "hold.ended", "inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
-  "connection.access", "cost.mode", "connection.oauth", "connection.refresh_failed", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted",
+  "connection.access", "cost.mode", "connection.oauth", "connection.refresh_failed", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted", "machine.added", "machine.updated", "machine.removed", "machine.trusted", "machine.exec",
   "automation.fired", "skill.installed", "skill.removed", "squad.paused", "squad.resumed", "agent.saved", "agent.rollback", "agent.deleted", "memory.accepted"];
 
 /** Popular remote MCP servers Plug can suggest. You paste the server URL from the provider's docs. */
@@ -298,6 +299,22 @@ export function registerRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { squadId?: string } }>("/api/recall", async (req) => recallIndex(req.query.squadId));
   app.post("/api/hold/resume", async () => { endHold("you"); return holdInfo(); });
   app.post<{ Body: { pauseAtPct?: number } }>("/api/hold/settings", async (req) => { if (req.body?.pauseAtPct) setPauseAtPct(req.body.pauseAtPct); return holdInfo(); });
+
+  // ---------- remote machines (SSH) ----------
+  app.get("/api/machines", async () => listMachines());
+  app.post<{ Body: MachineInput }>("/api/machines", async (req, reply) => {
+    try { return saveMachine(req.body ?? ({} as MachineInput)); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+  app.patch<{ Params: { id: string }; Body: { mode?: MachineMode; everywhere?: boolean; label?: string } }>("/api/machines/:id", async (req, reply) => {
+    try { return updateMachine(req.params.id, req.body ?? {}) ?? reply.code(404).send({ error: "no such machine" }); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+  app.delete<{ Params: { id: string } }>("/api/machines/:id", async (req) => { deleteMachine(req.params.id); return { ok: true }; });
+  app.post<{ Params: { id: string } }>("/api/machines/:id/probe", async (req, reply) => {
+    try { return await probeMachine(req.params.id); } catch (e) { return reply.code(404).send({ error: (e as Error).message }); }
+  });
+  app.post<{ Params: { id: string }; Body: { fingerprint: string } }>("/api/machines/:id/trust", async (req, reply) => {
+    try { trustMachine(req.params.id, String(req.body?.fingerprint ?? "")); return await probeMachine(req.params.id); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
 
   // ---------- automations ----------
   app.get("/api/automations", async () => listAutomations());

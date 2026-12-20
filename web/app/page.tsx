@@ -249,7 +249,7 @@ function HookCard({ e }: { e: VEvent }) {
   const ok = e.data.exitCode === 0;
   const out = String(e.data.preview ?? "").trim().split("\n").slice(-4).join("\n");
   return <div className="card post">
-    <PostHead actor="hook" sub={<>ran a command for <span className="tag">@{name(e.data.for)}</span></>} ts={e.ts} />
+    <PostHead actor="hook" sub={<>ran a command{e.data.machine ? <> on <b className="ink2">{e.data.machineLabel ?? e.data.machine}</b></> : null} for <span className="tag">@{name(e.data.for)}</span></>} ts={e.ts} />
     <div className="pb"><div className="toolcard"><span className="k">$</span> {e.data.command}{"\n"}
       {ok ? <span className="okc">✓ exit 0</span> : <span className="bad">✗ exit {e.data.exitCode}</span>} · {e.data.ms}ms{e.data.cached ? " · cached" : ""}
       {out && <>{"\n"}<span className="muted">{out}</span></>}</div></div>

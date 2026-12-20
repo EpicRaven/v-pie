@@ -18,8 +18,8 @@ npm run build -w web >/dev/null
 echo "› bundling server"
 mkdir -p "$STAGE/opt/v-pie"
 node_modules/.bin/esbuild server/src/index.ts --bundle --platform=node --format=esm --target=node22 \
-  --outfile="$STAGE/opt/v-pie/server.mjs" --log-level=warning \
-  --banner:js="import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);"
+  --outfile="$STAGE/opt/v-pie/server.mjs" --log-level=warning --external:*.node --external:cpu-features \
+  --banner:js="import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __fu } from 'node:url'; import { dirname as __dn } from 'node:path'; const require = __cr(import.meta.url); const __filename = __fu(import.meta.url); const __dirname = __dn(__filename);"
 cp -r web/out "$STAGE/opt/v-pie/web"
 install -Dm644 server/catalog/skills.json.gz "$STAGE/opt/v-pie/catalog/skills.json.gz"
 install -Dm644 server/catalog/mcp.json.gz "$STAGE/opt/v-pie/catalog/mcp.json.gz"

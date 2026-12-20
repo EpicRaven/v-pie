@@ -18,7 +18,7 @@ const NAV: { group: string; items: { href: string; label: string; icon: string; 
   { group: "Build", items: [
     { href: "/agents/", label: "Agents", icon: "agents" }, { href: "/skills/", label: "Skills", icon: "skills" },
     { href: "/memory/", label: "Memory & Knowledge", icon: "memory" }, { href: "/connections/", label: "Connections", icon: "connections", badge: "connections" },
-    { href: "/automations/", label: "Automations", icon: "automations" },
+    { href: "/automations/", label: "Automations", icon: "automations" }, { href: "/machines/", label: "Remote machines", icon: "machines" },
   ] },
   { group: "Operate", items: [
     { href: "/runs/", label: "Runs & Traces", icon: "runs" }, { href: "/evals/", label: "Evals", icon: "evals" },

@@ -95,6 +95,7 @@ const P: Record<string, ReactNode> = {
   review: <><path d="M7 4v12M7 16a3 3 0 1 0 0 .01M17 20V9a4 4 0 0 0-4-4h-2" /><path d="m13 3-2 2 2 2" /></>,
   agents: <><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z" /><circle cx="12" cy="11" r="2.5" /><path d="M8 17c1-2 2.4-3 4-3s3 1 4 3" /></>,
   memory: <><path d="M5 5h14M5 10h14M5 15h9M5 20h6" /></>,
+  machines: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M7 9l2 2-2 2M12 13h4" /></>,
   connections: <><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5" /></>,
   automations: <><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v5h-5" /></>,
   runs: <><path d="M3 12h4l3-7 4 14 3-7h4" /></>,

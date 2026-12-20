@@ -6,9 +6,10 @@ import { useApi } from "@/lib/live";
 import { useStore } from "@/lib/store";
 
 type Trigger = { type: "schedule"; cron: string; label: string } | { type: "webhook"; token: string } | { type: "keyword"; keyword: string };
-type Auto = { id: string; name: string; trigger: Trigger; brief: string; steps: string[]; budgetUsd: number; enabled: boolean; lastRun: number | null; runs: number;
+type Auto = { id: string; name: string; trigger: Trigger; brief: string; steps: string[]; budgetUsd: number; machines?: string[]; enabled: boolean; lastRun: number | null; runs: number;
   nextRun: number | null; lastSquad: { id: string; status: string } | null; lastCost: number | null; avgCost: number | null };
-type Draft = { name: string; trigger: Trigger; brief: string; steps: string[]; by?: string; budgetUsd?: number };
+type Draft = { name: string; trigger: Trigger; brief: string; steps: string[]; by?: string; budgetUsd?: number; machines?: string[] };
+type Mach = { id: string; label: string; user: string; host: string; hostKey: string | null; mode: string };
 
 const RECIPES = [
   "Every night at 2am, @Sentinel runs the full test suite, then @Hook triages failures, then @Forge fixes what it can and tags me.",
@@ -16,6 +17,7 @@ const RECIPES = [
   "Fridays at 4pm, @Scribe reads this week's decisions and writes release notes into docs/changelog.md.",
   "When CI calls us with a failed build, @Sentinel reads the log and posts the likely cause.",
   "When someone posts \"incident\", @Atlas opens a squad to investigate and tags me.",
+  "Every morning at 7, check disk space, failed services and pending updates on my home server over SSH, and tag me if anything needs attention.",
 ];
 const trigLabel = (t: Trigger) => t.type === "schedule" ? t.label || t.cron : t.type === "webhook" ? "Webhook call" : `Feed says “${t.keyword}”`;
 
@@ -26,6 +28,12 @@ function Steps({ a }: { a: Pick<Draft, "trigger" | "steps"> }) {
       <span className="step">{m && <Avatar id={m[1].toLowerCase()} size="xs" />}{m ? <><StepName id={m[1]} /> {m[2]}</> : s}</span></span>; })}
   </div>;
 }
+function MachinePick({ all, value, onChange }: { all: Mach[]; value: string[]; onChange: (v: string[]) => void }) {
+  if (!all.length) return <div className="hint">No remote machines yet. <a className="link" href="/machines/">Add one</a> to let this automation run commands on your computer over SSH.</div>;
+  return <div className="mpick">{all.map((m) => { const on = value.includes(m.id); return <button type="button" key={m.id} className={on ? "on" : ""} title={`${m.user}@${m.host}`}
+    onClick={() => onChange(on ? value.filter((x) => x !== m.id) : [...value, m.id])}>{on ? "✓" : "+"} {m.label}{!m.hostKey && <span className="muted"> · not trusted</span>}</button>; })}</div>;
+}
+
 function StepName({ id }: { id: string }) { const name = useNames(); return <>{name(id.toLowerCase())}</>; }
 
 export default function AutomationsPage() {
@@ -37,8 +45,14 @@ export default function AutomationsPage() {
   const [editing, setEditing] = useState(false); const [dry, setDry] = useState(false);
   const [recipes, setRecipes] = useState(false);
   const [hook, setHook] = useState<Auto | null>(null);
+  const machines = useApi<Mach[]>("/api/machines", (e) => e.type.startsWith("machine.")).data ?? [];
+  const mLabel = (id: string) => machines.find((m) => m.id === id)?.label ?? id;
 
-  const build = async (t = text) => { setBusy(true); setErr(""); setDry(false); try { setDraft(await post<Draft>("/api/automations/draft", { text: t })); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  const build = async (t = text) => { setBusy(true); setErr(""); setDry(false); try {
+      const d = await post<Draft>("/api/automations/draft", { text: t }), lower = t.toLowerCase();
+      const named = machines.filter((m) => lower.includes(m.id) || lower.includes(m.label.toLowerCase())).map((m) => m.id);
+      setDraft({ ...d, machines: named.length ? named : /\b(ssh|server|my (computer|pc|laptop|desktop|machine))\b/.test(lower) && machines.length === 1 ? [machines[0].id] : [] });
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
   const create = async () => {
     if (!draft) return; setErr("");
     try { const a = await post<Auto>("/api/automations", { ...draft, budgetUsd: draft.budgetUsd ?? 0.5 }); setDraft(null); reload(); toast(`“${a.name}” is on`); if (a.trigger.type === "webhook") setHook(a); }
@@ -46,7 +60,7 @@ export default function AutomationsPage() {
   };
   const yaml = draft && [
     `trigger: ${draft.trigger.type === "schedule" ? `cron "${draft.trigger.cron}"` : draft.trigger.type === "webhook" ? "webhook" : `keyword "${draft.trigger.keyword}"`}`,
-    "steps:", ...draft.steps.map((s) => `  - ${s}`), `budget: ${usd(draft.budgetUsd ?? 0.5)} / run · model: per agent`].join("\n");
+    "steps:", ...draft.steps.map((s) => `  - ${s}`), ...(draft.machines?.length ? [`machines: ${draft.machines.join(", ")}  # over SSH`] : []), `budget: ${usd(draft.budgetUsd ?? 0.5)} / run · model: per agent`].join("\n");
 
   return <>
     <Top title="Automations" sub="Triggers that wake your squad up without you">
@@ -59,6 +73,7 @@ export default function AutomationsPage() {
           <div className="row"><b style={{ fontSize: 14.5 }}>{a.name}</b><span className="muted" style={{ fontSize: 12 }}>{a.runs} run{a.runs === 1 ? "" : "s"}</span>
             <div style={{ marginLeft: "auto" }}><Toggle on={a.enabled} onChange={async (v) => { await patch(`/api/automations/${a.id}`, { enabled: v }); reload(); }} /></div></div>
           <Steps a={a} />
+          {!!a.machines?.length && <div className="mpick">{a.machines.map((id) => <span key={id} className="chip"><span className="mono">ssh</span> {mLabel(id)}</span>)}</div>}
           <div className="row" style={{ fontSize: 12, color: "var(--ink3)" }}>
             <span>{a.lastRun ? `Last run ${since(a.lastRun)}${a.lastCost !== null ? ` · ${usd(a.lastCost)}` : ""}` : "Never run"}
               {a.avgCost !== null && a.runs > 1 ? ` · avg ${usd(a.avgCost)}` : ""}{a.nextRun && a.enabled ? ` · next in ${until(a.nextRun)}` : ""} · cap {usd(a.budgetUsd)} / run</span>
@@ -85,10 +100,12 @@ export default function AutomationsPage() {
               <textarea className="ta" rows={4} value={draft.steps.join("\n")} onChange={(e) => setDraft({ ...draft, steps: e.target.value.split("\n") })} /></div>
             <div className="field"><label className="lb">Budget per run ($)</label><input className="in" type="number" step={0.05} min={0.05} value={draft.budgetUsd ?? 0.5} onChange={(e) => setDraft({ ...draft, budgetUsd: Number(e.target.value) })} /></div>
           </div> : <div className="code" style={{ marginTop: 12, fontSize: 12 }}>{yaml}</div>}
+          <div className="field" style={{ marginTop: 12 }}><label className="lb">Remote machines <span className="muted">(over SSH)</span></label>
+            <MachinePick all={machines} value={draft.machines ?? []} onChange={(v) => setDraft({ ...draft, machines: v })} /></div>
           {dry && <div className="card pad" style={{ marginTop: 10, background: "#FAFAFA", fontSize: 12.5, lineHeight: 1.55 }}>
             <b>Dry run</b> · nothing was started. Each run, Atlas gets this task in a new squad:
             <div className="ink2" style={{ marginTop: 6 }}>“{draft.brief}”</div>
-            <div className="hint" style={{ marginTop: 6 }}>It plans, the squad builds, and Ledger stops the run at {usd(draft.budgetUsd ?? 0.5)}. Risky steps still go to your Inbox.</div></div>}
+            <div className="hint" style={{ marginTop: 6 }}>It plans, the squad builds, and Ledger stops the run at {usd(draft.budgetUsd ?? 0.5)}. Risky steps still go to your Inbox.{draft.machines?.length ? ` It may run commands on ${draft.machines.map(mLabel).join(", ")}, following each machine's mode.` : ""}</div></div>}
           <div className="row" style={{ marginTop: 10, gap: 6, flexWrap: "wrap" }}>
             <button className="btn pri" onClick={create}>Create automation</button>
             <button className="btn" onClick={() => setEditing(!editing)}>{editing ? "Done editing" : "Edit steps"}</button>
