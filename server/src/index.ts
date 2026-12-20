@@ -8,6 +8,8 @@ import Fastify from "fastify";
 import { getAgent, listAgents, saveAgent, seedAgents } from "./agents.js";
 import { startScheduler } from "./automations.js";
 import { seedCases } from "./evals.js";
+import { startScout } from "./scout.js";
+import { startRecall } from "./recall.js";
 import { registerRoutes } from "./routes.js";
 import { audit } from "./settings.js";
 import { bus, emit, parseMentions, recentEvents } from "./bus.js";
@@ -23,6 +25,8 @@ import type { AgentDef, VEvent } from "./types.js";
 
 seedAgents();
 seedCases();
+startScout();
+startRecall();
 export const app = Fastify({ logger: false });
 // Same-origin in production; the Next dev server (port 3000) in development. Pages served from
 // /preview run sandboxed with an opaque origin, so they can't call this API as you.

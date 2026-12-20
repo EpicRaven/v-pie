@@ -6,7 +6,7 @@ import { colorOf, useNames } from "./ui";
 export type AgentState = "working" | "waiting" | "done" | "idle" | "failed";
 export interface Lane { id: string; state: AgentState; progress: number; tasks: Task[]; activity: string; lastTs: number }
 
-const SYSTEM = ["hook", "plug", "ledger"];
+const SYSTEM = ["hook", "plug", "ledger", "scout", "recall"];
 
 /** Derive each agent's lane from tasks + the event stream. This is what drives the animation. */
 export function useLanes(tasks: Task[], events: VEvent[], now = Date.now()): Lane[] {
@@ -18,8 +18,8 @@ export function useLanes(tasks: Task[], events: VEvent[], now = Date.now()): Lan
     for (const e of events) {
       if (e.type === "agent.started") running.set(e.actor, (running.get(e.actor) ?? 0) + 1);
       if (e.type === "agent.finished") running.set(e.actor, Math.max(0, (running.get(e.actor) ?? 0) - 1));
-      if (["post", "tool.call", "file.written", "resource.shared", "tool.finished", "task.updated", "skill.used"].includes(e.type)) last.set(e.actor, e);
-      if (e.actor === "hook" || e.actor === "plug" || e.actor === "ledger") ids.add(e.actor);
+      if (["post", "tool.call", "file.written", "resource.shared", "tool.finished", "task.updated", "skill.used", "recall.briefed"].includes(e.type)) last.set(e.actor, e);
+      if (SYSTEM.includes(e.actor)) ids.add(e.actor);
     }
     const hookBusy = (() => { let open = 0; for (const e of events) { if (e.type === "tool.started") open++; if (e.type === "tool.finished") open = Math.max(0, open - 1); } return open > 0; })();
     const pendingPlug = events.filter((e) => e.type === "inbox.created" && e.data.item?.kind === "connection").map((e) => e.data.item.id)
@@ -34,6 +34,7 @@ export function useLanes(tasks: Task[], events: VEvent[], now = Date.now()): Lan
         case "tool.finished": return `${d.cached ? "cache hit · " : ""}${d.command}`;
         case "post": return String(d.text).replace(/@(\w+)/g, "$1").slice(0, 80);
         case "skill.used": return `using skill ${d.name}`;
+        case "recall.briefed": return `briefed ${d.to} with ${d.count} notes`;
         case "task.updated": return d.note ?? (d.task?.status === "done" ? "done" : d.task?.title ?? "");
         default: return "";
       }
@@ -44,7 +45,7 @@ export function useLanes(tasks: Task[], events: VEvent[], now = Date.now()): Lan
       let state: AgentState = "idle";
       if (id === "hook") state = hookBusy ? "working" : events.some((e) => e.actor === "hook") ? "done" : "idle";
       else if (id === "plug") state = pendingPlug.length ? "waiting" : events.some((e) => e.actor === "plug") ? "done" : "idle";
-      else if (id === "ledger") state = events.some((e) => e.actor === "ledger") ? "done" : "idle";
+      else if (id === "ledger" || id === "scout" || id === "recall") state = events.some((e) => e.actor === id) ? "done" : "idle";
       else if (mine.some((t) => t.status === "blocked")) state = "waiting";
       else if (busy || mine.some((t) => t.status === "in_progress")) state = "working";
       else if (mine.length && mine.every((t) => t.status === "done")) state = "done";

@@ -88,6 +88,24 @@ ok((await api("POST", `/api/agents/${ag.id}/rollback`, { version: 1 })).body.pro
 ok((await api("GET", "/api/evals")).body.cases.length >= 5, "eval suite seeded");
 ok((await api("GET", "/api/audit")).body.some((a: any) => a.type === "policy.changed"), "audit log records policy changes");
 
+console.log("scout + recall");
+{
+  const sq = (await api("GET", `/api/squads/${squadId}`)).body;
+  ok(sq.events.some((e: any) => e.actor === "scout" && e.type === "post"), "Scout suggested skills when the plan was posted");
+  const items = (await api("GET", "/api/inbox")).body as any[];
+  const card = items.find((i) => i.kind === "skill");
+  ok(card && card.detail.suggestions.length > 0 && card.detail.suggestions.every((x: any) => x.skillId && x.agent), "suggestions land in the Inbox with a skill and an agent");
+  ok(!sq.events.some((e: any) => e.actor === "scout" && (e.data?.mentions ?? []).length), "Scout never tags agents (no extra model calls)");
+  const { suggestFor } = await import("../src/scout.js");
+  ok(suggestFor({ id: "t", title: "Build a PDF invoice export", detail: "generate pdf files", agent: "forge" }).length > 0, "Scout ranks the catalog for a task");
+  const idx = (await api("GET", `/api/recall?squadId=${squadId}`)).body;
+  ok(idx.notes.some((n: any) => n.kind === "done") && idx.notes.some((n: any) => n.kind === "plan"), `Recall indexed ${idx.notes.length} summaries`);
+  ok(Object.keys(idx.byAgent).length >= 3, "summaries are tagged with the agent they belong to");
+  ok(sq.events.some((e: any) => e.type === "recall.briefed" && e.data.to === "sentinel"), "Recall briefed Sentinel before it verified the build");
+  const agents = (await api("GET", "/api/agents")).body as any[];
+  ok(["scout", "recall"].every((id) => agents.some((a) => a.id === id && a.kind === "system")), "Scout and Recall are default system agents");
+}
+
 console.log("credit hold");
 {
   const Anthropic = (await import("@anthropic-ai/sdk")).default;

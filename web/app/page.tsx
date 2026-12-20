@@ -152,6 +152,8 @@ function buildFeed(events: VEvent[], tasks: Task[], inbox: Map<string, InboxItem
     if (e.type === "post" || e.type === "agent.note") {
       // Plug's tag is shown with its connect card below.
       if (e.actor === "plug" && [...inbox.values()].some((i) => i.kind === "connection" && Math.abs(i.ts - e.ts) < 3000)) continue;
+      // Scout's note is shown with its suggestion card below.
+      if (e.actor === "scout" && [...inbox.values()].some((i) => i.kind === "skill" && Math.abs(i.ts - e.ts) < 3000)) continue;
       flush(); out.push({ key: `p${e.id}`, text: `${e.actor} ${d.text}`, node: <PostCard e={e} tasks={tasks} /> });
     } else if (e.type === "plan.created") {
       flush(); out.push({ key: `plan${e.id}`, text: "plan " + tasks.map((t) => t.title).join(" "), node: <PlanCard e={e} tasks={tasks.filter((t) => d.taskIds?.includes(t.id))} events={events} /> });
@@ -164,7 +166,7 @@ function buildFeed(events: VEvent[], tasks: Task[], inbox: Map<string, InboxItem
     } else if (e.type === "squad.done") {
       flush(); out.push({ key: `d${e.id}`, text: "done finished", node: <DoneCard e={e} /> });
     } else if (["task.updated", "file.written", "review.comment", "memory.added", "connection.granted", "checkpoint.created", "skill.used", "tool.blocked",
-      "agent.error", "tool.finished", "squad.paused", "squad.resumed", "automation.fired", "review.approved", "checkpoint.restored", "inbox.resolved"].includes(e.type)) {
+      "agent.error", "tool.finished", "squad.paused", "squad.resumed", "automation.fired", "review.approved", "checkpoint.restored", "inbox.resolved", "recall.briefed", "agent.waiting"].includes(e.type)) {
       if (e.type === "task.updated" && !(d.task?.status === "done" || d.task?.status === "failed") ) continue;
       if (e.type === "task.updated" && !d.task?.parentId) continue;
       if (e.type === "inbox.resolved") continue;
@@ -300,6 +302,8 @@ function SysLine({ e }: { e: VEvent }) {
     "squad.paused": ["pause", <>You paused the squad</>], "squad.resumed": ["play", <>You resumed the squad</>],
     "automation.fired": ["automations", <>Automation <b>{d.name}</b> started this squad ({d.reason})</>],
     "review.approved": ["check", <>You approved the changes</>],
+    "recall.briefed": ["memory", <><b>Recall</b> briefed @{name(d.to)} with {d.count} note{d.count === 1 ? "" : "s"} from the squad</>],
+    "agent.waiting": ["pause", <><b>{name(e.actor)}</b> is waiting · {d.reason}</>],
   };
   const [icon, body] = map[e.type] ?? ["feed", e.type];
   return <div className={`sysline ${e.type === "agent.error" || e.type === "tool.blocked" ? "err" : ""}`}><span className="ic"><Icon name={icon} size={14} /></span><span style={{ minWidth: 0 }}>{body}</span><span className="t">{ago(e.ts)}</span></div>;

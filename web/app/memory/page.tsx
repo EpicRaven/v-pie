@@ -25,6 +25,10 @@ export default function MemoryPage() {
   const procedures = items.filter((m) => m.kind === "procedure" && match(m));
   const accept = async (m: Mem) => { await patch(`/api/memory/${m.id}`, { status: "active" }); reload(); toast("Accepted · every agent will follow it"); };
   const s = data?.scopes ?? {};
+  const { data: rec } = useApi<{ notes: { id: number; agent: string; kind: string; text: string; ts: number }[]; byAgent: Record<string, number>; total: number }>(
+    `/api/recall${squadId ? `?squadId=${squadId}` : ""}`, (e) => e.type === "task.updated" || e.type === "resource.shared" || e.type === "memory.added" || e.type === "plan.created", [squadId]);
+  const [who, setWho] = useState("");
+  const notes = (rec?.notes ?? []).filter((n) => (!who || n.agent === who) && (!words.length || words.every((w) => n.text.toLowerCase().includes(w))));
 
   return <>
     <Top title="Memory & Knowledge" sub="What agents know, remember and are allowed to read">
@@ -32,7 +36,23 @@ export default function MemoryPage() {
       <button className="btn" onClick={() => setAdd("decision")}>Add decision</button>
       <button className="btn pri" onClick={() => setAdd("source")}>Add source</button>
     </Top>
-    <div className="page"><div className="grid2">
+    <div className="page">
+      <div className="card pad" style={{ marginBottom: 16 }}>
+        <div className="sec-t"><Avatar id="recall" size="xs" /> Agent summaries <span className="chip">kept by Recall</span>
+          <span className="r">{rec ? `${rec.notes.length} ${squad ? "in this squad" : "recent"} · ${rec.total} in all` : ""}</span></div>
+        <div className="hint" style={{ marginBottom: 10 }}>What every agent finished, shared, decided or got stuck on, tagged with the agent it belongs to. Recall adds the relevant ones to an agent's brief when it starts a task, so agents don't re-read files or each other's history.</div>
+        <div className="skx-cats" style={{ marginTop: 0, marginBottom: 10 }}>
+          <button className={!who ? "on" : ""} onClick={() => setWho("")}>Everyone</button>
+          {Object.entries(rec?.byAgent ?? {}).sort((a, b) => b[1] - a[1]).map(([a, n]) => <button key={a} className={who === a ? "on" : ""} onClick={() => setWho(a)}>{name(a)}<small>{n}</small></button>)}
+        </div>
+        <div className="recall-list">{notes.slice(0, 40).map((n) => <div key={n.id} className="recall-row">
+          <Avatar id={n.agent} size="xs" />
+          <span className={`chip ${n.kind === "stuck" ? "c-red" : n.kind === "done" ? "c-green" : n.kind === "decision" ? "c-acc" : ""}`}>{n.kind}</span>
+          <span style={{ minWidth: 0, flex: 1 }}><b>{name(n.agent)}</b> {n.text}</span><span className="muted" style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>{since(n.ts)}</span>
+        </div>)}</div>
+        {!notes.length && <div className="hint">{rec?.notes.length ? "Nothing matches." : "Summaries appear as soon as agents finish tasks, share files or record decisions."}</div>}
+      </div>
+      <div className="grid2">
       <div className="card pad">
         <div className="sec-t">Decisions log <span className="chip">shared by every agent</span><span className="r">maintained by Scribe</span></div>
         {decisions.slice(0, 30).map((m) => <div key={m.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)", alignItems: "flex-start" }}>

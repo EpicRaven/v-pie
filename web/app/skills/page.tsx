@@ -24,8 +24,13 @@ export default function SkillsPage() {
   const [loading, setLoading] = useState(false); const [moreCats, setMoreCats] = useState(false);
   const { data: cats } = useApi<Cat[]>("/api/skills/categories");
   const { data: installed, reload } = useApi<Installed[]>("/api/skills", (e) => e.type.startsWith("skill.") || e.type.startsWith("agent."));
-  const [open, setOpen] = useState<{ id: string; installed: boolean } | null>(null);
+  const [open, setOpen] = useState<{ id: string; installed: boolean; forAgent?: string } | null>(null);
   const { toast } = useStore();
+  // Deep link from Scout's suggestions: /skills/?open=<skill id>&for=<agent>
+  useEffect(() => {
+    const u = new URLSearchParams(window.location.search), id = u.get("open");
+    if (id) setOpen({ id, installed: false, forAgent: u.get("for") ?? undefined });
+  }, []);
 
   useEffect(() => { const t = setTimeout(() => setDq(q), 250); return () => clearTimeout(t); }, [q]);
   useEffect(() => { setOffset(0); }, [dq, cat, sort]);
@@ -99,7 +104,7 @@ export default function SkillsPage() {
         {page && <div className="hint" style={{ marginTop: 22, textAlign: "center" }}>Catalog from <a className="tag" href="https://claudemarketplaces.com/" target="_blank" rel="noreferrer">claudemarketplaces.com</a> and Anthropic's marketplaces · fetched {page.fetchedAt ? new Date(page.fetchedAt).toLocaleDateString() : "—"} · skills belong to their authors; check each repo's license.</div>}
       </>}
     </div>
-    {open && <SkillModal id={open.id} installed={(installed ?? []).find((s) => s.id === open.id)} onClose={() => setOpen(null)} onChanged={() => { reload(); }} />}
+    {open && <SkillModal id={open.id} forAgent={open.forAgent} installed={(installed ?? []).find((s) => s.id === open.id)} onClose={() => setOpen(null)} onChanged={() => { reload(); }} />}
   </>;
 }
 
@@ -139,13 +144,13 @@ function InstalledList({ items, onOpen, reload }: { items: Installed[]; onOpen: 
     </tr>)}</tbody></table></div>;
 }
 
-function SkillModal({ id, installed, onClose, onChanged }: { id: string; installed?: Installed; onClose: () => void; onChanged: () => void }) {
+function SkillModal({ id, installed, forAgent, onClose, onChanged }: { id: string; installed?: Installed; forAgent?: string; onClose: () => void; onChanged: () => void }) {
   const { agents, reloadAgents, toast } = useStore();
   const name = useNames();
   const [p, setP] = useState<{ md: string; name: string; description: string; repo: string; path: string } | null>(null);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const llm = agents.filter((a) => a.kind === "llm");
-  const [pick, setPick] = useState<string[]>(installed?.agents ?? []);
+  const [pick, setPick] = useState<string[]>([...new Set([...(installed?.agents ?? []), ...(forAgent ? [forAgent] : [])])]);
   useEffect(() => { api(`/api/skills/preview?id=${encodeURIComponent(id)}`).then(setP).catch((e) => setErr(e.message)); }, [id]);
   const flip = (a: string) => setPick((x) => x.includes(a) ? x.filter((y) => y !== a) : [...x, a]);
   const go = async () => {

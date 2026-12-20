@@ -44,6 +44,12 @@ export const DEFAULT_AGENTS: AgentDef[] = [
   D({ id: "ledger", name: "Ledger", role: "Cost Guard", kind: "system", model: "-", effort: "low",
     bio: "Watches spend and cache hits, pauses agents at their budget.", tasks: ["budgets"],
     prompt: "System agent. Meters every model call, enforces budgets and pauses agents that would exceed them." }),
+  D({ id: "scout", name: "Scout", role: "Skill Scout", kind: "system", model: "-", effort: "low",
+    bio: "Reads the skills catalog and suggests skills to install, before the build and when an agent gets stuck.", tasks: ["skills"],
+    prompt: "System agent. When Atlas posts a plan, and when an agent fails a task, ranks the skills catalog against the work and suggests skills in your Inbox. Never installs anything on its own. Makes no model calls." }),
+  D({ id: "recall", name: "Recall", role: "Memory Keeper", kind: "system", model: "-", effort: "low",
+    bio: "Keeps a summary of what every agent did, decided and shared, and briefs each agent before it starts.", tasks: ["memory"],
+    prompt: "System agent. Indexes summaries of finished tasks, shared files, decisions and reviews, tagged with the agent they belong to, and adds the relevant ones to an agent's brief when it starts a task or is tagged. Makes no model calls." }),
 ];
 
 export function seedAgents() {

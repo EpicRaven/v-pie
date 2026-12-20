@@ -9,7 +9,7 @@ import { diff } from "@/lib/diff";
 import { useApi } from "@/lib/live";
 import { useStore } from "@/lib/store";
 
-const KIND: Record<string, string> = { approval: "Approval", question: "Decision", connection: "Connection", budget: "Budget", mention: "Mention" };
+const KIND: Record<string, string> = { approval: "Approval", question: "Decision", connection: "Connection", budget: "Budget", mention: "Mention", skill: "Skill suggestion" };
 const risk = (r: string) => <span className={`chip ${r === "high" ? "c-red" : r === "medium" ? "c-amber" : ""}`}>{r === "high" ? "High risk" : r === "medium" ? "Medium" : "Low"}</span>;
 const CATEGORY: Record<string, string> = { network: "Network access", packages: "Install packages", database: "Write to databases", deploy: "Merge, push or deploy",
   delete: "Delete files", shell: "Run shell commands", write: "Write files", read: "Read files" };

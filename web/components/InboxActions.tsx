@@ -26,6 +26,19 @@ export function InboxActions({ item, onDone, full }: { item: InboxItem; onDone?:
   if (item.status !== "pending") return <div className="hint" style={{ marginTop: 8 }}>
     {item.status === "approved" ? "✓ Approved" : item.status === "answered" ? `✓ Answered: ${item.response ?? ""}` : item.status === "denied" ? `Denied${item.response ? `: ${item.response}` : ""}` : "Dismissed"}</div>;
 
+  if (item.kind === "skill") return <div className="col" style={{ gap: 8, marginTop: 10 }}>
+    {(d.suggestions ?? []).map((sg: any) => <div key={sg.skillId + sg.agent} className="row" style={{ gap: 10, padding: "9px 11px", border: "1px solid var(--line)", borderRadius: 9, background: "#fff", flexWrap: "nowrap" }}>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}><b style={{ fontSize: 13 }}>{sg.name.replace(/^.*:/, "")}</b>{sg.official && <span className="chip c-acc">Anthropic</span>}
+          <span className="muted mono" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sg.repo}</span></div>
+        <div className="hint" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>For {name(sg.agent)} · “{sg.taskTitle}” · {sg.description}</div>
+      </div>
+      <a className="btn sm pri" href={`/skills/?open=${encodeURIComponent(sg.skillId)}&for=${sg.agent}`}>Review & install for {name(sg.agent)}</a>
+    </div>)}
+    <div className="row" style={{ gap: 8 }}><span className="hint">You read each SKILL.md before it installs. This card closes once every skill is attached.</span><span style={{ flex: 1 }} />
+      <button className="btn sm" disabled={busy} onClick={() => go("dismissed")}>Not now</button></div>
+  </div>;
+
   if (item.kind === "connection") return <div className="mcp">
     <div className="head">
       <ServiceTile name={d.service ?? "?"} />

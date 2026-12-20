@@ -49,7 +49,7 @@ export interface VEvent {
   data: Record<string, unknown>;
 }
 
-export type InboxKind = "approval" | "question" | "connection" | "budget" | "mention";
+export type InboxKind = "approval" | "question" | "connection" | "budget" | "mention" | "skill";
 
 export interface InboxItem {
   id: string;

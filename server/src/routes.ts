@@ -15,6 +15,8 @@ import { onMentions, setPaused } from "./orchestrator.js";
 import { credentialSource, listKeys, listModels } from "./providers.js";
 import { safePath } from "./sandbox.js";
 import { categories, getInstalled, installSkill, listInstalled, previewSkill, refreshCatalog, searchCatalog, uninstallSkill } from "./skills.js";
+import { recheckSuggestions } from "./scout.js";
+import { recallIndex } from "./recall.js";
 import { endHold, holdInfo, setPauseAtPct } from "./hold.js";
 import { audit, budgets, policies, POLICY_CATEGORIES, setBudgets, setPolicies, SYSTEM } from "./settings.js";
 
@@ -265,6 +267,7 @@ export function registerRoutes(app: FastifyInstance) {
   app.post<{ Body: { daily?: number; task?: number } }>("/api/governance/budgets", async (req) => setBudgets(req.body ?? {}));
   // Credit hold: pauses every squad near the daily cap or when Anthropic is out of credit / rate limited.
   app.get("/api/hold", async () => holdInfo());
+  app.get<{ Querystring: { squadId?: string } }>("/api/recall", async (req) => recallIndex(req.query.squadId));
   app.post("/api/hold/resume", async () => { endHold("you"); return holdInfo(); });
   app.post<{ Body: { pauseAtPct?: number } }>("/api/hold/settings", async (req) => { if (req.body?.pauseAtPct) setPauseAtPct(req.body.pauseAtPct); return holdInfo(); });
 
@@ -308,6 +311,7 @@ export function registerRoutes(app: FastifyInstance) {
     try {
       const s = await installSkill(req.body?.id ?? "");
       for (const aid of req.body?.agents ?? []) { const a = getAgent(aid); if (a?.kind === "llm" && !a.skills?.includes(s.id)) saveAgent({ ...a, skills: [...(a.skills ?? []), s.id] }); }
+      recheckSuggestions();
       return s;
     } catch (e) { return reply.code(502).send({ error: `Install failed: ${(e as Error).message}` }); }
   });
@@ -319,6 +323,7 @@ export function registerRoutes(app: FastifyInstance) {
       const has = a.skills?.includes(id) ?? false;
       if (has !== want.has(a.id)) saveAgent({ ...a, skills: want.has(a.id) ? [...(a.skills ?? []), id] : (a.skills ?? []).filter((s) => s !== id) });
     }
+    recheckSuggestions();
     return { ok: true };
   });
   app.delete<{ Querystring: { id: string } }>("/api/skills", async (req) => {

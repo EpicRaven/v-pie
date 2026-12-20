@@ -5,6 +5,7 @@ import { db, uid } from "./db.js";
 import { snapshot } from "./checkpoints.js";
 import { createItem } from "./inbox.js";
 import { deliver, runJob } from "./loop.js";
+import { brief } from "./recall.js";
 import { createTask, getTask, rollup, updateTask } from "./tasks.js";
 import type { Job, Task } from "./types.js";
 
@@ -82,7 +83,8 @@ export function onSubtasksCreated(squadId: string, subs: { title: string; detail
 
 function startWork(t: Task, evalRun = false) {
   enqueue({ squadId: t.squadId, agentId: t.agent, taskId: t.id, kind: "work", eval: evalRun,
-    prompt: `Your task (id ${t.id}): ${t.title}\nDetails: ${t.detail}\n\nDo the work in the shared workspace, keep the squad posted, and mark the task done with update_task when finished.` });
+    prompt: `Your task (id ${t.id}): ${t.title}\nDetails: ${t.detail}\n\nDo the work in the shared workspace, keep the squad posted, and mark the task done with update_task when finished.` +
+      (evalRun ? "" : brief(t.squadId, t.agent, t.id, `${t.title} ${t.detail}`)) });
 }
 
 const mentionJobs = new Map<string, number>();
@@ -104,7 +106,7 @@ export function onMentions(squadId: string, from: string, text: string, mentions
     if (from !== "you" && used >= config.maxMentionJobs) continue;
     mentionJobs.set(squadId, used + 1);
     enqueue({ squadId, agentId: a.id, taskId: null, kind: "mention",
-      prompt: `You were tagged in the squad feed.\n${line}\n\nReply briefly with post_message if a reply is useful, otherwise do nothing.` });
+      prompt: `You were tagged in the squad feed.\n${line}\n\nReply briefly with post_message if a reply is useful, otherwise do nothing.` + brief(squadId, a.id, null, text) });
   }
 }
 
