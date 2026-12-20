@@ -6,7 +6,9 @@ import { deleteAutomation, draftFromText, fire, getAutomation, listAutomations, 
 import { emit, parseMentions, recentEvents } from "./bus.js";
 import { listCheckpoints, restore } from "./checkpoints.js";
 import { config } from "./config.js";
-import { listConnections, setAccess } from "./connections.js";
+import { listConnections, setAccess, upsertConnection } from "./connections.js";
+import { bestRemoteFor, getMcp, loadMcpCatalog, mcpCategories, searchMcp, SOURCES } from "./mcp-catalog.js";
+import { callbackPage, finishAuth, startAuth } from "./oauth.js";
 import { db, json } from "./db.js";
 import { deleteCase, evalSummary, runEvals, saveCase } from "./evals.js";
 import { addComment, changedFiles, fileDiff, listComments, listWorkspace, resolveComment, reviewChecks } from "./files.js";
@@ -25,7 +27,7 @@ const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".ht
   ".gif": "image/gif", ".webp": "image/webp", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".pdf": "application/pdf" };
 
 const AUDIT_TYPES = ["hold.started", "hold.ended", "inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
-  "connection.access", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted",
+  "connection.access", "connection.oauth", "connection.refresh_failed", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted",
   "automation.fired", "skill.installed", "skill.removed", "squad.paused", "squad.resumed", "agent.saved", "agent.rollback", "agent.deleted", "memory.accepted"];
 
 /** Popular remote MCP servers Plug can suggest. You paste the server URL from the provider's docs. */
@@ -250,6 +252,29 @@ export function registerRoutes(app: FastifyInstance) {
 
   // ---------- connections ----------
   app.get("/api/connections/catalog", async () => CATALOG);
+  // Connector catalog (MCP Registry, Claude Marketplaces, Docker MCP Catalog, mcpservers.org).
+  app.get<{ Querystring: { q?: string; category?: string; sort?: string; kind?: string; source?: string; offset?: string } }>("/api/mcp/catalog", async (req) =>
+    searchMcp(req.query.q, req.query.category, req.query.sort, req.query.kind, req.query.source, Number(req.query.offset ?? 0) || 0));
+  app.get("/api/mcp/categories", async () => mcpCategories());
+  app.get<{ Querystring: { id: string } }>("/api/mcp/server", async (req, reply) => getMcp(req.query.id) ?? reply.code(404).send({ error: "not in the catalog" }));
+  app.get<{ Querystring: { service: string } }>("/api/mcp/best", async (req) => bestRemoteFor(req.query.service ?? ""));
+  app.get("/api/mcp/sources", async () => { const c = loadMcpCatalog(); return { directories: SOURCES, counts: c.sources, fetchedAt: c.fetchedAt, count: c.count, skipped: c.skipped ?? null }; });
+  // Sign in to a connector: OAuth in your browser when the server supports it, otherwise a token page.
+  app.post<{ Body: { name: string; url: string; website?: string } }>("/api/connections/oauth/start", async (req, reply) => {
+    const { name, url, website } = req.body ?? ({} as any);
+    if (!name || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(name) || !url) return reply.code(400).send({ error: "name and url required" });
+    try {
+      const r = await startAuth(name, url, website);
+      if (r.mode === "open") upsertConnection(name, "connected", "you", "No sign-in needed", url);
+      return r;
+    } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+  app.get<{ Querystring: { code?: string; state?: string; error?: string; error_description?: string } }>("/oauth/callback", async (req, reply) => {
+    reply.type("text/html; charset=utf-8");
+    if (req.query.error) return callbackPage(false, req.query.error_description ?? req.query.error);
+    try { const name = await finishAuth(req.query.state ?? "", req.query.code ?? ""); return callbackPage(true, `${name} is connected to V-Pie. You can close this window and go back to the app.`); }
+    catch (e) { return callbackPage(false, (e as Error).message); }
+  });
   app.post<{ Params: { name: string }; Body: { agents: string[] | null } }>("/api/connections/:name/access", async (req) => {
     setAccess(req.params.name, Array.isArray(req.body?.agents) ? req.body.agents : null);
     return listConnections();

@@ -22,6 +22,7 @@ node_modules/.bin/esbuild server/src/index.ts --bundle --platform=node --format=
   --banner:js="import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);"
 cp -r web/out "$STAGE/opt/v-pie/web"
 install -Dm644 server/catalog/skills.json.gz "$STAGE/opt/v-pie/catalog/skills.json.gz"
+install -Dm644 server/catalog/mcp.json.gz "$STAGE/opt/v-pie/catalog/mcp.json.gz"
 
 echo "› fetching Node runtime ($NODE_LINE, linux-$NARCH)"
 SUMS="$CACHE/SHASUMS256-$NODE_LINE.txt"

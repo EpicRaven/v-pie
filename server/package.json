@@ -7,6 +7,7 @@
     "start": "tsx --env-file-if-exists=../.env src/index.ts",
     "test": "tsx test/smoke.ts",
     "skills:catalog": "node scripts/build-skills-catalog.mjs",
+    "mcp:catalog": "node scripts/build-mcp-catalog.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -146,6 +146,52 @@ console.log("credit hold");
   ok(st === "done", "the squad resumes and finishes after the hold");
 }
 
+console.log("connectors");
+{
+  const cat = (await api("GET", "/api/mcp/catalog?q=stripe&kind=remote")).body;
+  ok(cat.catalogSize > 10000 && cat.items.length > 0 && cat.items.every((x: any) => x.remote?.url?.startsWith("https://")), `connector catalog: ${cat.catalogSize} servers, remote Stripe servers found`);
+  const cats = (await api("GET", "/api/mcp/categories")).body;
+  ok(cats.length > 5, `${cats.length} connector categories`);
+  const src = (await api("GET", "/api/mcp/sources")).body;
+  ok(src.counts.registry > 0 && src.counts.claudemarketplaces > 0, "catalog merges the MCP Registry and Claude Marketplaces");
+
+  // A fake MCP server with OAuth (protected resource metadata + dynamic registration + PKCE).
+  const http = await import("node:http");
+  const seen: any = {};
+  const srv = http.createServer(async (req, res) => {
+    const base = `http://127.0.0.1:${(srv.address() as any).port}`;
+    let body = ""; for await (const c of req) body += c;
+    const u = new URL(req.url!, base);
+    const send = (code: number, obj: unknown, h: Record<string, string> = {}) => { res.writeHead(code, { "content-type": "application/json", ...h }); res.end(JSON.stringify(obj)); };
+    if (u.pathname === "/mcp") return send(401, { error: "unauthorized" }, { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"` });
+    if (u.pathname === "/.well-known/oauth-protected-resource/mcp") return send(200, { resource: `${base}/mcp`, authorization_servers: [base], scopes_supported: ["read"] });
+    if (u.pathname === "/.well-known/oauth-authorization-server") return send(200, { authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register` });
+    if (u.pathname === "/register") { seen.reg = JSON.parse(body); return send(201, { client_id: "client_1" }); }
+    if (u.pathname === "/token") { const f = new URLSearchParams(body); seen.tokens = [...(seen.tokens ?? []), Object.fromEntries(f)];
+      return f.get("grant_type") === "refresh_token" ? send(200, { access_token: "at_2", expires_in: 3600 }) : send(200, { access_token: "at_1", refresh_token: "rt_1", expires_in: 60 }); }
+    send(404, {});
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  const base = `http://127.0.0.1:${(srv.address() as any).port}`;
+  const start = (await api("POST", "/api/connections/oauth/start", { name: "acme", url: `${base}/mcp` })).body;
+  ok(start.mode === "oauth" && start.authorizeUrl.startsWith(`${base}/authorize`), "Connect opens the server's own sign-in page");
+  const au = new URL(start.authorizeUrl);
+  ok(au.searchParams.get("code_challenge_method") === "S256" && au.searchParams.get("client_id") === "client_1" && au.searchParams.get("resource") === `${base}/mcp`, "PKCE, registered client and resource indicator are used");
+  ok(seen.reg?.redirect_uris?.[0]?.endsWith("/oauth/callback"), "V-Pie registered itself with a 127.0.0.1 callback");
+  const bad = await app.inject({ method: "GET", url: `/oauth/callback?code=x&state=wrong` });
+  ok(bad.body.includes("expired") && !(await api("GET", "/api/connections")).body.some((c: any) => c.name === "acme"), "an unknown state is rejected");
+  const cb = await app.inject({ method: "GET", url: `/oauth/callback?code=code_1&state=${au.searchParams.get("state")}` });
+  const conn = (await api("GET", "/api/connections")).body.find((c: any) => c.name === "acme");
+  ok(cb.body.includes("Connected") && conn?.status === "connected" && conn.hasToken, "after you approve, the connector is connected");
+  ok(seen.tokens[0].code_verifier && seen.tokens[0].code === "code_1", "the code is exchanged with the PKCE verifier");
+  const { refreshExpiring } = await import("../src/oauth.js");
+  const { mcpServersForRequest } = await import("../src/connections.js");
+  await refreshExpiring();
+  ok(mcpServersForRequest().find((m) => m.name === "acme")?.authorization_token === "at_2", "an expiring token is refreshed before agents use it");
+  ok(!JSON.stringify((await api("GET", "/api/connections")).body).includes("at_2"), "tokens never come back from the API");
+  srv.close();
+}
+
 console.log(`\n${passed} checks passed`);
 await app.close();
 process.exit(0);

@@ -6,6 +6,7 @@ import { mcpServersForRequest } from "./connections.js";
 import { db } from "./db.js";
 import { createItem } from "./inbox.js";
 import { overBudget, record } from "./ledger.js";
+import { refreshExpiring } from "./oauth.js";
 import { callSucceeded, holdForError, holdState, waitForCredits } from "./hold.js";
 import { callModel } from "./model.js";
 import { executeTool, TOOLS } from "./tools.js";
@@ -102,6 +103,7 @@ export async function runJob(job: Job): Promise<void> {
         agent.budgetTaskUsd *= 2; // one-time raise for this job
       }
 
+      await refreshExpiring(); // OAuth connector tokens
       const mcp = mcpServersForRequest(agent.id);
       const betas = [
         ...(FALLBACK_MODELS.has(agent.model) ? ["server-side-fallback-2026-07-01"] : []),

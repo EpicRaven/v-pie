@@ -369,3 +369,19 @@ details.more summary::-webkit-details-marker { display: none }
 .recall-list { display: flex; flex-direction: column; max-height: 340px; overflow-y: auto }
 .recall-row { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; border-top: 1px solid var(--line2); font-size: 12.5px; line-height: 1.5 }
 .recall-row .chip { flex: none }
+
+/* Connector catalog */
+.conn-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px }
+.conn-card { display: flex; flex-direction: column; gap: 8px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; transition: border-color .15s, box-shadow .15s, transform .15s }
+.conn-card:hover { border-color: var(--acc-b); box-shadow: 0 6px 18px rgba(79,70,229,.08); transform: translateY(-1px) }
+.conn-n { display: block; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.conn-id { font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.conn-d { font-size: 12.5px; color: var(--ink2); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 37px }
+.conn-f { display: flex; gap: 10px; font-size: 11.5px; color: var(--ink3); align-items: center; white-space: nowrap; min-width: 0; margin-top: auto }
+.conn-src { overflow: hidden; text-overflow: ellipsis; margin-left: auto }
+.conn-go { font-size: 12px; font-weight: 600; color: var(--acc); padding: 4px 10px; border: 1px solid var(--acc-b); border-radius: 7px; background: var(--acc-s); flex: none }
+.conn-step { display: flex; align-items: center; gap: 9px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #FAFAFA; font-size: 13px }
+.conn-step.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; font-weight: 600 }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--acc-b); border-top-color: var(--acc); animation: spin .8s linear infinite; flex: none }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (max-width: 1100px) { .conn-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) } }

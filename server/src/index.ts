@@ -15,6 +15,7 @@ import { audit } from "./settings.js";
 import { bus, emit, parseMentions, recentEvents } from "./bus.js";
 import { config } from "./config.js";
 import { listConnections, removeConnection, upsertConnection } from "./connections.js";
+import { forgetGrant } from "./oauth.js";
 import { db } from "./db.js";
 import { listInbox, resolveItem, type Resolution } from "./inbox.js";
 import { wallet } from "./ledger.js";
@@ -121,7 +122,7 @@ app.post<{ Body: { name: string; url: string; token?: string } }>("/api/connecti
   upsertConnection(name, "connected", "you", "added manually", url, token);
   return listConnections();
 });
-app.delete<{ Params: { name: string } }>("/api/connections/:name", async (req) => { removeConnection(req.params.name); return { ok: true }; });
+app.delete<{ Params: { name: string } }>("/api/connections/:name", async (req) => { removeConnection(req.params.name); forgetGrant(req.params.name); return { ok: true }; });
 
 app.get("/api/wallet", async () => wallet());
 registerRoutes(app);

@@ -3,6 +3,9 @@ import { useState } from "react";
 import { post, type InboxItem } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { Icon, ServiceTile, useNames } from "./ui";
+import { ConnectSteps, useConnect, type McpServer } from "./Connect";
+import { api } from "@/lib/api";
+import { useEffect } from "react";
 
 const resolve = (id: string, decision: string, response?: string, data?: Record<string, string>) =>
   post(`/api/inbox/${id}/resolve`, { decision, response, data });
@@ -45,8 +48,9 @@ export function InboxActions({ item, onDone, full }: { item: InboxItem; onDone?:
       <div style={{ flex: 1, minWidth: 0 }}><b style={{ textTransform: "capitalize" }}>{d.service} MCP</b>
         <div className="muted" style={{ fontSize: 12 }}>For @{name(d.requestedBy)} · {d.capability}</div></div>
     </div>
+    <PlugSuggest service={d.service ?? ""} onConnected={(u) => go("approved", undefined, { url: u })} />
     <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
-      <input className="in" style={{ flex: "2 1 220px" }} placeholder={`${d.service} MCP server URL (https://…)`} value={url} onChange={(e) => setUrl(e.target.value)} />
+      <input className="in" style={{ flex: "2 1 220px" }} placeholder={`or paste a ${d.service} MCP server URL (https://…)`} value={url} onChange={(e) => setUrl(e.target.value)} />
       <input className="in" style={{ flex: "1 1 160px" }} placeholder="Access token (stored encrypted)" type="password" value={token} onChange={(e) => setToken(e.target.value)} />
     </div>
     {err && <div className="err-box" style={{ marginTop: 8 }}>{err}</div>}
@@ -93,5 +97,17 @@ export function InboxActions({ item, onDone, full }: { item: InboxItem; onDone?:
       {!isBudget && d.taskId && d.command && <button className="btn sm" disabled={busy} onClick={() => go("approved", undefined, { scope: "task" })}>Approve for this task</button>}
       <button className="btn sm" style={{ marginLeft: "auto" }} disabled={busy} onClick={() => setDenying(true)}>{isBudget ? "Stop agent" : "Deny with note"}</button>
     </div>}
+  </div>;
+}
+
+/** Plug looks the service up in the connector catalog and offers a one-click sign-in. */
+function PlugSuggest({ service, onConnected }: { service: string; onConnected: (url: string) => void }) {
+  const [m, setM] = useState<McpServer | null | undefined>(undefined);
+  useEffect(() => { if (service) api<McpServer | null>(`/api/mcp/best?service=${encodeURIComponent(service)}`).then(setM).catch(() => setM(null)); }, [service]);
+  const c = useConnect(service.toLowerCase().replace(/[^a-z0-9-]/g, ""), m?.remote?.url ?? "", m?.website, () => m?.remote && onConnected(m.remote.url));
+  if (!m?.remote) return null;
+  return <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid var(--acc-b)", background: "var(--acc-s)", borderRadius: 9 }}>
+    <div className="hint" style={{ marginBottom: 8 }}>Plug found <b style={{ color: "var(--ink)" }}>{m.name}</b> in the connector catalog · <span className="mono">{m.remote.url}</span></div>
+    <ConnectSteps c={c} label={m.name} />
   </div>;
 }
