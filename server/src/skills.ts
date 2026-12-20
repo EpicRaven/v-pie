@@ -11,7 +11,7 @@ import { audit } from "./settings.js";
 /** Skills library. The catalog (every skill listed on claudemarketplaces.com) ships with the app;
  *  a skill's SKILL.md and files are fetched from its GitHub repo only when you install it, and
  *  an agent only gets the skills you attach to it. */
-type Entry = { n: string; r: string; p: string; d: string; t: string[]; s: number; i: number; u: string };
+type Entry = { n: string; r: string; p: string; d: string; t: string[]; s: number; i: number; u: string; o?: number; l?: string | null; g?: string | null; m?: number };
 type Catalog = { source: string; fetchedAt: string; count: number; categories: Record<string, string>; skills: Entry[] };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +49,8 @@ export function searchCatalog(q = "", category = "", sort = "installs", offset =
   return { total: rows.length, catalogSize: c.count, fetchedAt: c.fetchedAt, source: c.source,
     items: rows.slice(offset, offset + limit).map(({ e }) => ({ id: skillId(e), name: e.n, repo: e.r, path: e.p, description: e.d, tags: e.t,
       stars: e.s, installs: e.i, updatedAt: e.u, installed: installed.has(skillId(e)),
-      listingUrl: `https://claudemarketplaces.com/skills/${e.r}/${e.n}`, sourceUrl: `https://github.com/${e.r}/blob/HEAD/${e.p}` })) };
+      official: !!e.o, license: e.l ?? null, plugin: e.g ?? null,
+      listingUrl: !e.o || e.m ? `https://claudemarketplaces.com/skills/${e.r}/${e.n}` : null, sourceUrl: `https://github.com/${e.r}/blob/HEAD/${e.p}` })) };
 }
 export function categories() {
   const c = loadCatalog(), counts = new Map<string, number>();

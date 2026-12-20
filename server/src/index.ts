@@ -131,7 +131,7 @@ app.register(async (f) => {
 });
 
 // Serve the built web UI (web/out) from the same port. WEB_DIR overrides it (the .deb sets this).
-const webDir = process.env.WEB_DIR ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web/out");
+const webDir = process.env.WEB_DIR ? path.resolve(process.env.WEB_DIR) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web/out");
 if (fs.existsSync(webDir)) {
   await app.register(fastifyStatic, { root: webDir, prefix: "/", wildcard: false });
   app.setNotFoundHandler((req, reply) => req.url.startsWith("/api") ? reply.code(404).send({ error: "not found" }) : reply.sendFile("index.html"));
@@ -139,6 +139,6 @@ if (fs.existsSync(webDir)) {
 
 if (process.env.VPIE_NO_LISTEN !== "1") {
   startScheduler();
-  await app.listen({ port: config.port, host: "0.0.0.0" });
+  await app.listen({ port: config.port, host: process.env.HOST || "127.0.0.1" });
   console.log(`V-Pie server on http://localhost:${config.port}  ·  mode: ${credentialSource()}`);
 }

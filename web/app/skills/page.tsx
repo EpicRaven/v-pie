@@ -5,17 +5,23 @@ import { api, del, post } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import { useStore } from "@/lib/store";
 
-type Item = { id: string; name: string; repo: string; path: string; description: string; tags: string[]; stars: number; installs: number; updatedAt: string; installed: boolean; listingUrl: string; sourceUrl: string };
+type Item = { id: string; name: string; repo: string; path: string; description: string; tags: string[]; stars: number; installs: number; updatedAt: string; installed: boolean; listingUrl: string | null; sourceUrl: string; official: boolean; license: string | null; plugin: string | null };
 type Page = { total: number; catalogSize: number; fetchedAt: string; source: string; items: Item[] };
 type Installed = { id: string; name: string; description: string; repo: string; sourceUrl: string; files: string[]; stars: number; installs: number; sha: string; installedAt: number; agents: string[] };
 type Cat = { id: string; label: string; count: number };
+
+const SORTS: [string, string][] = [["installs", "Most installed"], ["stars", "Most stars"], ["updated", "Recently updated"]];
+const TINTS = ["#EEF2FF:#4F46E5", "#ECFDF5:#047857", "#FFF7ED:#C2410C", "#F0F9FF:#0369A1", "#FDF2F8:#BE185D", "#F5F3FF:#6D28D9", "#F7FEE7:#4D7C0F", "#F4F4F5:#3F3F46"];
+const tint = (k: string) => { let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; const [bg, fg] = TINTS[h % TINTS.length].split(":"); return { background: bg, color: fg }; };
+const owner = (repo: string) => repo.split("/")[0];
 
 export default function SkillsPage() {
   const [tab, setTab] = useState<"catalog" | "installed">("catalog");
   const [q, setQ] = useState(""); const [dq, setDq] = useState("");
   const [cat, setCat] = useState(""); const [sort, setSort] = useState("installs");
   const [page, setPage] = useState<Page | null>(null); const [offset, setOffset] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [featured, setFeatured] = useState<Item[]>([]);
+  const [loading, setLoading] = useState(false); const [moreCats, setMoreCats] = useState(false);
   const { data: cats } = useApi<Cat[]>("/api/skills/categories");
   const { data: installed, reload } = useApi<Installed[]>("/api/skills", (e) => e.type.startsWith("skill.") || e.type.startsWith("agent."));
   const [open, setOpen] = useState<{ id: string; installed: boolean } | null>(null);
@@ -28,56 +34,95 @@ export default function SkillsPage() {
     api<Page>(`/api/skills/catalog?q=${encodeURIComponent(dq)}&category=${cat}&sort=${sort}&offset=${offset}`)
       .then((p) => setPage((cur) => offset && cur ? { ...p, items: [...cur.items, ...p.items] } : p)).finally(() => setLoading(false));
   }, [dq, cat, sort, offset, installed]);
+  useEffect(() => { api<Page>(`/api/skills/catalog?category=anthropic&sort=installs`).then((p) => setFeatured(p.items.slice(0, 4))).catch(() => {}); }, [installed]);
 
   const refresh = async () => { try { const r = await post<{ count: number }>("/api/skills/catalog/refresh"); toast(`Catalog refreshed · ${num(r.count)} skills`); setOffset(0); setDq(dq + ""); } catch (e) { toast((e as Error).message); } };
+  const pickCat = (id: string) => { setCat(id); setTab("catalog"); setMoreCats(false); };
+  const sorted = [...(cats ?? [])].sort((a, b) => (b.id === "anthropic" ? 1 : 0) - (a.id === "anthropic" ? 1 : 0) || b.count - a.count);
+  const shown = sorted.slice(0, 9), rest = sorted.slice(9);
+  const restOn = rest.find((c) => c.id === cat);
+  const browsing = tab === "catalog" && !dq && !cat;
 
   return <>
-    <Top title="Skills" sub={page ? `${num(page.catalogSize)} skills from the Claude marketplaces catalog · ${installed?.length ?? 0} installed` : "Loading catalog…"}>
-      <input className="in" style={{ width: 300 }} placeholder="Search skills, repos, descriptions…" value={q} onChange={(e) => { setQ(e.target.value); setTab("catalog"); }} />
+    <Top title="Skills" sub={page ? `${num(page.catalogSize)} in the catalog · ${installed?.length ?? 0} installed` : "Loading catalog…"}>
+      <div className="seg">
+        <button className={tab === "catalog" ? "on" : ""} onClick={() => setTab("catalog")}>Discover</button>
+        <button className={tab === "installed" ? "on" : ""} onClick={() => setTab("installed")}>Installed · {installed?.length ?? 0}</button>
+      </div>
       <button className="btn" onClick={refresh} title="Download the latest catalog from claudemarketplaces.com">Refresh catalog</button>
     </Top>
-    <div className="split" style={{ gridTemplateColumns: "230px minmax(0,1fr)" }}>
-      <div style={{ borderRight: "1px solid var(--line)", background: "#fff", padding: "16px 10px" }}>
-        <button className={`nav-i ${tab === "installed" ? "on" : ""}`} onClick={() => setTab("installed")} style={navStyle(tab === "installed")}>Installed <span className="badge">{installed?.length ?? 0}</span></button>
-        <div className="muted" style={{ fontSize: 11, fontWeight: 600, letterSpacing: .6, margin: "16px 10px 6px" }}>CATEGORIES</div>
-        <button onClick={() => { setCat(""); setTab("catalog"); }} style={navStyle(tab === "catalog" && !cat)}>All skills <span className="badge">{page ? num(page.catalogSize) : ""}</span></button>
-        {cats?.map((c) => <button key={c.id} onClick={() => { setCat(c.id); setTab("catalog"); }} style={navStyle(tab === "catalog" && cat === c.id)}>
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.label}</span><span className="badge">{num(c.count)}</span></button>)}
-      </div>
-      <div className="page">
-        <div className="card pad" style={{ background: "var(--acc-s)", borderColor: "var(--acc-b)", marginBottom: 16, fontSize: 12.5, lineHeight: 1.55 }} >
-          <b>Skills are third-party instructions.</b> The catalog lists every skill on claudemarketplaces.com, which links each one to a public GitHub repo.
-          V-Pie downloads a skill only when you install it, shows you its SKILL.md first, and an agent only sees the skills you attach to it. Read a skill before giving it to an agent that can run commands.
+    <div className="page skx">
+      {tab === "installed" ? <InstalledList items={installed ?? []} onOpen={(id) => setOpen({ id, installed: true })} reload={reload} /> : <>
+        <div className="skx-hero">
+          <div className="skx-search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input autoFocus placeholder={`Search ${page ? num(page.catalogSize) : ""} skills by name, repo or what they do`} value={q} onChange={(e) => setQ(e.target.value)} />
+            {q && <button className="skx-x" onClick={() => setQ("")} aria-label="Clear search">×</button>}
+            <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">{SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          </div>
+          <div className="skx-cats">
+            <button className={!cat ? "on" : ""} onClick={() => pickCat("")}>All</button>
+            {shown.map((c) => <button key={c.id} className={cat === c.id ? "on" : ""} onClick={() => pickCat(c.id)}>
+              {c.id === "anthropic" && <span className="skx-a">A</span>}{c.id === "anthropic" ? "Anthropic official" : c.label}<small>{num(c.count)}</small></button>)}
+            {rest.length > 0 && <span style={{ position: "relative" }}>
+              <button className={restOn ? "on" : ""} onClick={() => setMoreCats((v) => !v)}>{restOn ? restOn.label : `${rest.length} more`} ▾</button>
+              {moreCats && <div className="menu" style={{ left: "auto", right: 0, width: 240 }}>{rest.map((c) =>
+                <button key={c.id} onClick={() => pickCat(c.id)} style={{ display: "flex", width: "100%" }}>{c.label}<span className="muted" style={{ marginLeft: "auto" }}>{num(c.count)}</span></button>)}</div>}
+            </span>}
+          </div>
+          <div className="skx-note">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+            Skills are third-party instructions. You read each SKILL.md before it installs, and an agent only sees the skills you attach to it.
+          </div>
         </div>
-        {tab === "installed" ? <InstalledList items={installed ?? []} onOpen={(id) => setOpen({ id, installed: true })} reload={reload} />
-          : <>
-            <div className="row" style={{ marginBottom: 12 }}>
-              <b style={{ fontSize: 13.5 }}>{cat ? cats?.find((c) => c.id === cat)?.label : dq ? `Results for “${dq}”` : "All skills"}</b>
-              <span className="muted" style={{ fontSize: 12.5 }}>{page ? `${num(page.total)} skills` : ""}</span>
-              <div className="seg" style={{ marginLeft: "auto" }}>{[["installs", "Most installed"], ["stars", "Most stars"], ["updated", "Recently updated"]].map(([k, l]) =>
-                <button key={k} className={sort === k ? "on" : ""} onClick={() => setSort(k)}>{l}</button>)}</div>
-            </div>
-            <div className="grid3">{page?.items.map((s) => <SkillCard key={s.id} s={s} cats={cats ?? []} onOpen={() => setOpen({ id: s.id, installed: s.installed })} />)}</div>
-            {page && !page.items.length && <Empty title="No skills match">Try fewer words or another category.</Empty>}
-            {page && page.items.length < page.total && <div style={{ textAlign: "center", marginTop: 18 }}>
-              <button className="btn" disabled={loading} onClick={() => setOffset(page.items.length)}>{loading ? "Loading…" : `Show more (${num(page.total - page.items.length)} left)`}</button></div>}
-            {page && <div className="hint" style={{ marginTop: 22, textAlign: "center" }}>Catalog from <a className="tag" href="https://claudemarketplaces.com/" target="_blank" rel="noreferrer">claudemarketplaces.com</a> · fetched {page.fetchedAt ? new Date(page.fetchedAt).toLocaleDateString() : "—"} · skills belong to their authors; check each repo's license.</div>}
-          </>}
-      </div>
+
+        {browsing && featured.length > 0 && <section style={{ marginBottom: 26 }}>
+          <div className="skx-h"><b>From Anthropic</b><span className="muted">Official skills from Anthropic's marketplaces</span>
+            <button className="link" style={{ marginLeft: "auto" }} onClick={() => pickCat("anthropic")}>See all →</button></div>
+          <div className="skx-feat">{featured.map((s) => <button key={s.id} className="skx-fc" onClick={() => setOpen({ id: s.id, installed: s.installed })}>
+            <span className="skx-ic" style={tint(s.plugin ?? s.name)}>{(s.plugin ?? s.name).replace(/^.*:/, "")[0]?.toUpperCase()}</span>
+            <b>{s.name.replace(/^.*:/, "")}</b>
+            <span className="muted" style={{ fontSize: 11.5 }}>{s.plugin ? `${s.plugin} plugin` : s.repo}</span>
+            <span className="d">{s.description}</span>
+            {s.installed ? <span className="chip c-green" style={{ alignSelf: "flex-start" }}>Installed</span> : <span className="skx-go">Preview →</span>}
+          </button>)}</div>
+        </section>}
+
+        <div className="skx-h">
+          <b>{cat ? (cat === "anthropic" ? "Anthropic official" : cats?.find((c) => c.id === cat)?.label) : dq ? `Results for “${dq}”` : "All skills"}</b>
+          <span className="muted">{page ? `${num(page.total)} skills · ${SORTS.find(([k]) => k === sort)?.[1].toLowerCase()}` : ""}</span>
+        </div>
+        <div className="skx-list">{page?.items.map((s) => <SkillRow key={s.id} s={s} cats={cats ?? []} onOpen={() => setOpen({ id: s.id, installed: s.installed })} />)}</div>
+        {page && !page.items.length && <Empty title="No skills match">Try fewer words or another category.</Empty>}
+        {page && page.items.length < page.total && <div style={{ textAlign: "center", marginTop: 16 }}>
+          <button className="btn" disabled={loading} onClick={() => setOffset(page.items.length)}>{loading ? "Loading…" : `Show more · ${num(page.total - page.items.length)} left`}</button></div>}
+        {page && <div className="hint" style={{ marginTop: 22, textAlign: "center" }}>Catalog from <a className="tag" href="https://claudemarketplaces.com/" target="_blank" rel="noreferrer">claudemarketplaces.com</a> and Anthropic's marketplaces · fetched {page.fetchedAt ? new Date(page.fetchedAt).toLocaleDateString() : "—"} · skills belong to their authors; check each repo's license.</div>}
+      </>}
     </div>
     {open && <SkillModal id={open.id} installed={(installed ?? []).find((s) => s.id === open.id)} onClose={() => setOpen(null)} onChanged={() => { reload(); }} />}
   </>;
 }
-const navStyle = (on: boolean): React.CSSProperties => ({ display: "flex", width: "100%", alignItems: "center", gap: 8, padding: "6px 10px", borderRadius: 7, fontSize: 12.5,
-  fontWeight: on ? 600 : 500, background: on ? "var(--acc-s)" : undefined, color: on ? "var(--acc)" : "var(--ink2)", textAlign: "left" });
 
-function SkillCard({ s, cats, onOpen }: { s: Item; cats: Cat[]; onOpen: () => void }) {
-  const label = cats.find((c) => s.tags.includes(c.id))?.label;
-  return <div className="card sk acard" onClick={onOpen}>
-    <div className="row"><b style={{ fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</b>{s.installed && <span className="chip c-green" style={{ marginLeft: "auto" }}>Installed</span>}</div>
-    <div className="muted mono" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.repo}</div>
-    <div className="d">{s.description}</div>
-    <div className="f">{label && <span className="chip">{label}</span>}<span>↓ {num(s.installs)}</span><span>★ {num(s.stars)}</span></div>
+function SkillRow({ s, cats, onOpen }: { s: Item; cats: Cat[]; onOpen: () => void }) {
+  const label = cats.find((c) => c.id !== "anthropic" && s.tags.includes(c.id))?.label ?? (s.plugin ? `${s.plugin} plugin` : undefined);
+  const nm = s.name.replace(/^.*:/, "");
+  return <div className="skx-row" onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
+    <span className="skx-ic" style={tint(owner(s.repo))}>{nm[0]?.toUpperCase()}</span>
+    <div style={{ minWidth: 0 }}>
+      <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+        <b className="skx-n">{nm}</b>
+        {s.official && <span className="chip c-acc" title="From one of Anthropic's own marketplaces">Anthropic</span>}
+        <span className="muted mono skx-r">{s.repo}</span>
+      </div>
+      <div className="skx-d">{s.description}</div>
+    </div>
+    <div className="skx-meta">
+      {label && <span className="chip">{label}</span>}
+      {s.official && !s.installs ? <span>{s.license ?? "license in repo"}</span> : <><span title="Installs">↓ {num(s.installs)}</span><span title="GitHub stars">★ {num(s.stars)}</span></>}
+    </div>
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      {s.installed ? <span className="chip c-green">Installed</span> : <button className="btn sm" onClick={(e) => { e.stopPropagation(); onOpen(); }}>Install</button>}
+    </div>
   </div>;
 }
 

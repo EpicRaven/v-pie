@@ -7,9 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { collectAnthropicSkills, mergeAnthropic } from "./anthropic-skills.mjs";
 
 const SITE = "https://claudemarketplaces.com";
-const out = process.argv[2] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../catalog/skills.json.gz");
+const out = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../catalog/skills.json.gz");
 
 export async function buildCatalog(fetchImpl = fetch) {
   const get = async (u) => { const r = await fetchImpl(u, { signal: AbortSignal.timeout(60_000) }); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r; };
@@ -35,11 +36,18 @@ export async function buildCatalog(fetchImpl = fetch) {
     }
   }
   skills.sort((a, b) => b.i - a.i || b.s - a.s);
-  return { source: SITE, fetchedAt: new Date().toISOString(), count: skills.length, categories, skills };
+  const catalog = { source: SITE, fetchedAt: new Date().toISOString(), count: skills.length, categories, skills };
+  // Anthropic's own marketplaces (code.claude.com/docs/en/plugins/anthropic-marketplaces). Best effort: the
+  // marketplace catalog still works if GitHub is unreachable.
+  try { return mergeAnthropic(catalog, await collectAnthropicSkills({ localDir: process.env.ANTHROPIC_SKILLS_DIR, fetchImpl })); }
+  catch (e) { console.warn(`Anthropic marketplaces skipped: ${e.message}`); return catalog; }
 }
 
 if (process.argv[1]?.endsWith("build-skills-catalog.mjs")) {
-  const cat = await buildCatalog();
+  // --official-only: keep the current marketplace listings and only (re)merge Anthropic's marketplaces.
+  const cat = process.argv.includes("--official-only")
+    ? mergeAnthropic(JSON.parse(zlib.gunzipSync(fs.readFileSync(out)).toString()), await collectAnthropicSkills({ localDir: process.env.ANTHROPIC_SKILLS_DIR }))
+    : await buildCatalog();
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, zlib.gzipSync(JSON.stringify(cat), { level: 9 }));
   console.log(`✓ ${cat.count} skills, ${Object.keys(cat.categories).length} categories → ${out} (${(fs.statSync(out).size / 1e6).toFixed(1)} MB)`);

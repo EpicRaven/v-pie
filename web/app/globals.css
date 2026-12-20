@@ -313,8 +313,47 @@ details.more summary::-webkit-details-marker { display: none }
 .trend i { width: 5px; background: #D4D4D8; border-radius: 1px } .trend i:last-child { background: var(--acc) }
 
 /* skills */
+/* Skills: discover */
+.skx { max-width: 1120px; margin: 0 auto; width: 100% }
+.skx-hero { padding: 6px 0 22px }
+.skx-search { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0 8px 0 16px; height: 50px; color: var(--ink3); box-shadow: 0 1px 2px rgba(24,24,27,.04); transition: border-color .12s, box-shadow .12s }
+.skx-search:focus-within { border-color: var(--acc-b); box-shadow: 0 0 0 4px var(--acc-s) }
+.skx-search input { flex: 1; min-width: 0; border: 0; outline: none; font-size: 15px; background: transparent; color: var(--ink) }
+.skx-search select { border: 0; border-left: 1px solid var(--line); background: transparent; padding: 0 10px; height: 30px; font-size: 12.5px; font-weight: 600; color: var(--ink2); outline: none; cursor: pointer }
+.skx-x { width: 24px; height: 24px; border-radius: 6px; font-size: 17px; line-height: 1; color: var(--ink3) }
+.skx-x:hover { background: var(--line2); color: var(--ink) }
+.skx-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px }
+.skx-cats button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 99px; background: #fff; font-size: 12.5px; font-weight: 500; color: var(--ink2) }
+.skx-cats button:hover { border-color: #D4D4D8; color: var(--ink) }
+.skx-cats button.on { background: var(--acc-s); border-color: var(--acc-b); color: var(--acc); font-weight: 600 }
+.skx-cats small { font-size: 11px; color: var(--ink3); font-weight: 500 }
+.skx-cats .on small { color: var(--acc); opacity: .75 }
+.skx-a { width: 15px; height: 15px; border-radius: 4px; background: var(--acc); color: #fff; font-size: 9.5px; font-weight: 700; display: grid; place-items: center }
+.skx-note { display: flex; align-items: center; gap: 7px; margin-top: 12px; font-size: 12px; color: var(--ink3) }
+.skx-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; font-size: 12.5px }
+.skx-h b { font-size: 14px }
+.skx-feat { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px }
+.skx-fc { display: flex; flex-direction: column; gap: 4px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; transition: border-color .12s, box-shadow .12s }
+.skx-fc:hover { border-color: var(--acc-b); box-shadow: 0 4px 14px rgba(79,70,229,.08) }
+.skx-fc b { font-size: 13.5px; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.skx-fc .d { font-size: 12px; color: var(--ink2); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 36px; margin: 2px 0 6px }
+.skx-go { font-size: 12px; font-weight: 600; color: var(--acc); margin-top: auto }
+.skx-ic { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none }
+.skx-list { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+.skx-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 290px 76px; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line2); cursor: pointer }
+.skx-row:first-child { border-top: 0 }
+.skx-row:hover { background: #FAFAFB }
+.skx-row:focus-visible { outline: 2px solid var(--acc-b); outline-offset: -2px }
+.skx-n { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 50% }
+.skx-r { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
+.skx-d { font-size: 12.5px; color: var(--ink2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.skx-meta { display: flex; align-items: center; justify-content: flex-end; gap: 12px; font-size: 11.5px; color: var(--ink3); white-space: nowrap }
+.skx-meta .chip { max-width: 150px; overflow: hidden; text-overflow: ellipsis }
+.skx-row > :last-child { justify-content: flex-end }
+@media (max-width: 1100px) { .skx-feat { grid-template-columns: repeat(2, minmax(0, 1fr)) } .skx-meta .chip { display: none } .skx-row { grid-template-columns: 34px minmax(0, 1fr) 130px 76px } }
 .sk { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px }
 .sk .d { font-size: 12.5px; color: var(--ink2); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 56px }
 .sk .f { display: flex; gap: 10px; white-space: nowrap; min-width: 0; font-size: 11.5px; color: var(--ink3); align-items: center; margin-top: auto }
 
 @media (max-width: 1280px) { .feedwrap { grid-template-columns: minmax(0,1fr) 360px } .rv { grid-template-columns: 210px minmax(0,1fr) 260px } }
+.link { color: var(--acc); font-weight: 600; font-size: 12.5px } .link:hover { text-decoration: underline }
