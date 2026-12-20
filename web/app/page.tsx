@@ -226,16 +226,17 @@ function ShareCard({ e }: { e: VEvent }) {
   const name = useNames();
   const to: string[] = e.data.to ?? [];
   const url = previewUrl(e.squadId, e.data.path);
+  const [gone, setGone] = useState(false);
   return <div className="card post">
     <PostHead actor={e.actor} sub={<>shared with {to.length ? to.map((t) => <span key={t} className="tag">@{name(t)} </span>) : "the squad"}</>} ts={e.ts} />
     <div className="pb">
       {e.data.note && <Rich text={e.data.note} />}
       <div className="shot">
-        {IMG.test(e.data.path) ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={e.data.path} /></a>
+        {IMG.test(e.data.path) && !gone ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={e.data.path} onError={() => setGone(true)} /></a>
           : <div style={{ width: 64, height: 64, borderRadius: 10, background: "#fff", border: "1px solid var(--line)", display: "grid", placeItems: "center", color: "var(--ink3)" }}><Icon name="file" size={26} /></div>}
         <div className="meta"><b style={{ color: "var(--ink)" }} className="mono">{e.data.path.split("/").pop()}</b><br />
-          <span className="mono muted">{e.data.path}</span><br />{e.data.bytes ? `${(e.data.bytes / 1024).toFixed(1)} KB` : ""}<br />
-          <a className="btn sm" style={{ marginTop: 6 }} href={url} target="_blank" rel="noreferrer"><Icon name="external" size={12} />Open</a></div>
+          <span className="mono muted">{e.data.path}</span><br />{gone ? "No longer in the workspace (a checkpoint was restored or the file was removed)" : e.data.bytes ? `${(e.data.bytes / 1024).toFixed(1)} KB` : ""}<br />
+          {!gone && <a className="btn sm" style={{ marginTop: 6 }} href={url} target="_blank" rel="noreferrer"><Icon name="external" size={12} />Open</a>}</div>
       </div>
     </div>
   </div>;

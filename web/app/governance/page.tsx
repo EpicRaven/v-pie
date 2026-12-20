@@ -18,7 +18,9 @@ function describe(a: Audit, name: (id: string) => string): string {
     case "inbox.resolved": return `${d.decision === "denied" ? "Denied" : d.decision === "approved" ? "Approved" : "Answered"} ${d.title ?? "a request"}${d.scope === "task" ? " for the rest of the task" : ""}`;
     case "tool.blocked": return `Blocked ${d.command ?? "a command"}${d.reason ? ` · ${d.reason}` : ""}`;
     case "policy.changed": return `Changed policy: ${d.category} ${d.from} → ${d.to}`;
-    case "budget.changed": return `Changed budgets: daily $${d.to?.daily}, per task $${d.to?.task}`;
+    case "budget.changed": return d.pauseAtPct ? `Squads now pause at ${d.pauseAtPct}% of the daily budget` : `Changed budgets: daily $${d.to?.daily}, per task $${d.to?.task}`;
+    case "hold.started": return `Paused all squads: ${d.reason}`;
+    case "hold.ended": return d.by === "you" ? "Resumed all squads by hand" : "Squads resumed automatically";
     case "connection.connected": return `Connected ${d.name}`;
     case "connection.denied": return `Denied ${d.name}`;
     case "connection.removed": return `Removed ${d.name}`;

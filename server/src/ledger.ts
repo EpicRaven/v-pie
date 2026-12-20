@@ -1,4 +1,4 @@
-import { budgets } from "./settings.js";
+import { budgets, getSetting, setSetting } from "./settings.js";
 import { db } from "./db.js";
 
 /** USD per million tokens. Cache writes use the 5-minute TTL price (1.25x input).
@@ -22,7 +22,10 @@ export function record(squadId: string, taskId: string | null, agent: string, mo
   return { cost, uncached };
 }
 
-const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+export const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+/** You chose "continue anyway" today: the daily cap doesn't pause or ask again until midnight. */
+export const dailyOverridden = () => getSetting<number>("budgetOverrideDay", 0) === startOfDay();
+export const setDailyOverride = () => setSetting("budgetOverrideDay", startOfDay());
 
 export function spentToday(): number {
   return (db.prepare("SELECT COALESCE(SUM(cost),0) c FROM usage WHERE ts >= ?").get(startOfDay()) as any).c;
@@ -34,7 +37,7 @@ export function spentOnTask(taskId: string): number {
 /** Returns a reason string if the next call would break a budget, else null. */
 export function overBudget(taskId: string | null, taskBudget: number, agent?: { id: string; dailyBudgetUsd?: number }): string | null {
   const b = budgets();
-  if (spentToday() >= b.daily) return `daily budget of $${b.daily} reached`;
+  if (!dailyOverridden() && spentToday() >= b.daily) return `daily budget of $${b.daily} reached`;
   if (agent?.dailyBudgetUsd) {
     const mine = (db.prepare("SELECT COALESCE(SUM(cost),0) c FROM usage WHERE agent = ? AND ts >= ?").get(agent.id, startOfDay()) as any).c;
     if (mine >= agent.dailyBudgetUsd) return `${agent.id}'s daily budget of $${agent.dailyBudgetUsd} reached`;

@@ -7,6 +7,8 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import { StoreProvider, useStore } from "@/lib/store";
 import { Avatar, Icon, usd } from "./ui";
+import { useApi, useTick } from "@/lib/live";
+import { post } from "@/lib/api";
 
 const NAV: { group: string; items: { href: string; label: string; icon: string; badge?: "inbox" | "connections" | "review" }[] }[] = [
   { group: "Workspace", items: [
@@ -77,6 +79,29 @@ function Rail() {
   </aside>;
 }
 
+type HoldInfo = { hold: { kind: "budget" | "credits" | "rate"; reason: string; since: number; until: number } | null; resetsAt: number };
+/** Shown on every screen while all squads are paused for credits, the daily budget, or rate limits. */
+function HoldBanner() {
+  const { data, reload } = useApi<HoldInfo>("/api/hold", (e) => e.type.startsWith("hold.") || e.type === "model.call" || e.type === "agent.waiting");
+  useTick(15000); // re-check so the countdown and auto-resume stay current
+  useEffect(() => { const t = setInterval(reload, 20000); return () => clearInterval(t); }, [reload]);
+  const h = data?.hold;
+  if (!h) return null;
+  const at = new Date(h.until);
+  const when = h.kind === "budget" ? `Resumes at midnight when the budget resets (${at.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })})`
+    : h.kind === "credits" ? `Checks again at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : `Resumes ${Math.max(0, Math.round((h.until - Date.now()) / 1000)) < 90 ? `in ${Math.max(1, Math.round((h.until - Date.now()) / 1000))}s` : `at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}`;
+  return <div className={`hold hold-${h.kind}`} role="status">
+    <span className="hold-dot" />
+    <div style={{ minWidth: 0 }}><b>{h.kind === "budget" ? "Squads paused · daily budget almost used" : h.kind === "credits" ? "Squads paused · out of Anthropic credit" : "Squads waiting · rate limited"}</b>
+      <span className="muted"> {h.reason} · {when}. Agents pick up from the exact step they stopped on.</span></div>
+    <span style={{ flex: 1 }} />
+    {h.kind === "budget" && <Link className="btn sm" href="/wallet/">Budget settings</Link>}
+    <button className="btn sm" onClick={async () => { if (h.kind !== "budget" || confirm("Keep running past today's budget? The daily cap won't pause squads again until midnight.")) { await post("/api/hold/resume"); reload(); } }}>
+      {h.kind === "budget" ? "Continue today anyway" : "Retry now"}</button>
+  </div>;
+}
+
 export function Shell({ children }: { children: ReactNode }) {
-  return <StoreProvider><div className="app"><Rail /><main className="main">{children}</main></div></StoreProvider>;
+  return <StoreProvider><div className="app"><Rail /><main className="main"><HoldBanner />{children}</main></div></StoreProvider>;
 }

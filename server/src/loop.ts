@@ -6,6 +6,7 @@ import { mcpServersForRequest } from "./connections.js";
 import { db } from "./db.js";
 import { createItem } from "./inbox.js";
 import { overBudget, record } from "./ledger.js";
+import { callSucceeded, holdForError, holdState, waitForCredits } from "./hold.js";
 import { callModel } from "./model.js";
 import { executeTool, TOOLS } from "./tools.js";
 import { getInstalled } from "./skills.js";
@@ -81,10 +82,17 @@ export async function runJob(job: Job): Promise<void> {
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: job.prompt }];
   const seen = new Map<string, number>();
+  let holds = 0;
   try {
     for (let step = 0; step < config.maxIterations; step++) {
       // Ledger: check budgets before every call.
       await waitWhilePaused(job.squadId);
+      // Credits / daily budget / rate limits: wait here, then carry on from this exact step.
+      if (holdState()) {
+        emit(job.squadId, "agent.waiting", agent.id, { reason: holdState()!.reason, until: holdState()!.until, taskId: job.taskId });
+        await waitForCredits();
+        emit(job.squadId, "agent.resumed", agent.id, { taskId: job.taskId });
+      }
       const over = overBudget(job.taskId, agent.budgetTaskUsd, agent);
       if (over) {
         emit(job.squadId, "post", "ledger", { text: `Paused @${agent.name}: ${over}. @You approve to continue.`, mentions: ["you", agent.id] });
@@ -119,7 +127,15 @@ export async function runJob(job: Job): Promise<void> {
 
       emit(job.squadId, "agent.thinking", agent.id, { step, taskId: job.taskId });
       const t0 = Date.now();
-      const res = await callModel(params, { job, step });
+      let res: Awaited<ReturnType<typeof callModel>>;
+      try { res = await callModel(params, { job, step }); }
+      catch (e) {
+        const h = holdForError(e);
+        if (!h || ++holds > 50) throw e;
+        if (Date.now() - h.since < 3000) emit(job.squadId, "post", "ledger", { text: `Holding the squad: ${h.reason}`, mentions: [] });
+        step--; continue; // retry this same step once the hold ends
+      }
+      callSucceeded();
       const { cost } = record(job.squadId, job.taskId, agent.id, agent.model, res.usage);
       const said = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join(" ").slice(0, 200);
       emit(job.squadId, "model.call", agent.id, { model: agent.model, cost, usage: res.usage, stop: res.stop_reason, taskId: job.taskId, step, ms: Date.now() - t0, said });

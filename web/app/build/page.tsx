@@ -95,7 +95,7 @@ function SquadChat({ squadId, events }: { squadId: string; events: any[] }) {
             {!me && <div className="who">{name(e.actor)}{agentMap[e.actor] ? ` · ${agentMap[e.actor].role}` : ""}</div>}
             <div className="bub">{e.type === "resource.shared" ? <>Shared <span className="mono">{e.data.path}</span>{(e.data.to ?? []).length ? <> → {e.data.to.map((t: string) => <span key={t} className="tag">@{name(t)} </span>)}</> : null}
               {e.data.note && <div><Rich text={e.data.note} /></div>}
-              {/\.(svg|png|jpe?g|gif|webp)$/i.test(e.data.path) && <img src={previewUrl(squadId, e.data.path)} alt="" />}</> : <Rich text={e.data.text} />}</div>
+              {/\.(svg|png|jpe?g|gif|webp)$/i.test(e.data.path) && <img src={previewUrl(squadId, e.data.path)} alt="" onError={(ev) => { ev.currentTarget.style.display = "none"; }} />}</> : <Rich text={e.data.text} />}</div>
           </div>
         </div>;
       })}

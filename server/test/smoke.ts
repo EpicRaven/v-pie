@@ -88,6 +88,46 @@ ok((await api("POST", `/api/agents/${ag.id}/rollback`, { version: 1 })).body.pro
 ok((await api("GET", "/api/evals")).body.cases.length >= 5, "eval suite seeded");
 ok((await api("GET", "/api/audit")).body.some((a: any) => a.type === "policy.changed"), "audit log records policy changes");
 
+console.log("credit hold");
+{
+  const Anthropic = (await import("@anthropic-ai/sdk")).default;
+  const hold = await import("../src/hold.js");
+  const { testHooks } = await import("../src/model.js");
+  const rate = new Anthropic.APIError(429, { error: { message: "rate_limit" } }, "rate limited", new Headers({ "retry-after": "1" }));
+  ok(hold.holdForError(rate)?.kind === "rate", "429 becomes a rate hold");
+  const t0 = Date.now(); await hold.waitForCredits();
+  ok(Date.now() - t0 >= 800 && !hold.holdState(), "rate hold waits retry-after, then clears on its own");
+  const broke = new Anthropic.APIError(400, { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } }, undefined, new Headers());
+  ok(hold.holdForError(broke)?.kind === "credits", "low credit balance becomes a credits hold");
+  ok((await api("GET", "/api/hold")).body.hold?.kind === "credits", "hold shows in the API");
+  await api("POST", "/api/hold/resume");
+  ok(!(await api("GET", "/api/hold")).body.hold, "Retry now clears the hold");
+  ok(hold.holdForError(new Error("boom")) === null, "other errors don't hold");
+
+  const before = (await api("GET", "/api/governance")).body.budgets;
+  await api("POST", "/api/governance/budgets", { daily: 0.0001, task: before.task });
+  const h = (await api("GET", "/api/hold")).body.hold;
+  ok(h?.kind === "budget" && h.until > Date.now(), "near the daily cap, squads hold until the reset");
+  await api("POST", "/api/hold/resume");
+  ok(!(await api("GET", "/api/hold")).body.hold && (await api("GET", "/api/hold")).body.overriddenToday, "Continue today anyway lifts the cap until midnight");
+  await api("POST", "/api/governance/budgets", before);
+
+  // A real run that hits a rate limit mid-squad still finishes.
+  testHooks.failNext = rate;
+  const { body: { squadId: s2 } } = await api("POST", "/api/tasks", { text: "Write the docs for the changelog" });
+  const end = Date.now() + 30_000;
+  let st = "";
+  while (Date.now() < end) {
+    for (const it of (await api("GET", "/api/inbox?status=pending")).body) await api("POST", `/api/inbox/${it.id}/resolve`, { decision: it.kind === "mention" ? "dismissed" : "approved" });
+    st = (await api("GET", `/api/squads/${s2}`)).body.squad.status;
+    if (st === "done") break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const evs = (await api("GET", `/api/squads/${s2}`)).body.events as any[];
+  ok(evs.some((e) => e.actor === "ledger" && /Holding the squad/.test(e.data?.text ?? "")), "a rate limit mid-run is announced in the feed");
+  ok(st === "done", "the squad resumes and finishes after the hold");
+}
+
 console.log(`\n${passed} checks passed`);
 await app.close();
 process.exit(0);

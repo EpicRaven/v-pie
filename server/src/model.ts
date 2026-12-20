@@ -12,7 +12,11 @@ type Msg = Pick<Anthropic.Beta.BetaMessage, "content" | "stop_reason" | "usage">
 
 export interface ModelCtx { job: Job; step: number }
 
+/** Tests only: the next model call throws this error once. */
+export const testHooks: { failNext: unknown } = { failNext: null };
+
 export async function callModel(params: Params, ctx: ModelCtx): Promise<Msg> {
+  if (testHooks.failNext) { const e = testHooks.failNext; testHooks.failNext = null; throw e; }
   if (credentialSource() === "mock") return mock(params, ctx);
   return anthropicClient().beta.messages.create(params);
 }

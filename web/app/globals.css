@@ -357,3 +357,12 @@ details.more summary::-webkit-details-marker { display: none }
 
 @media (max-width: 1280px) { .feedwrap { grid-template-columns: minmax(0,1fr) 360px } .rv { grid-template-columns: 210px minmax(0,1fr) 260px } }
 .link { color: var(--acc); font-weight: 600; font-size: 12.5px } .link:hover { text-decoration: underline }
+
+/* Credit hold banner */
+.hold { display: flex; align-items: center; gap: 12px; padding: 10px 26px; font-size: 12.5px; border-bottom: 1px solid #FDE68A; background: #FFFBEB; flex: none; animation: slideDown .35s cubic-bezier(.2,.8,.2,1) }
+.hold.hold-credits { background: #FEF2F2; border-color: #FECACA }
+.hold.hold-rate { background: var(--acc-s); border-color: var(--acc-b) }
+.hold-dot { width: 8px; height: 8px; border-radius: 50%; background: #F59E0B; flex: none; animation: pulse 1.6s ease-in-out infinite }
+.hold-credits .hold-dot { background: #DC2626 } .hold-rate .hold-dot { background: var(--acc) }
+@keyframes slideDown { from { transform: translateY(-100%); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes pulse { 0%,100% { opacity: 1; transform: scale(1) } 50% { opacity: .45; transform: scale(.8) } }

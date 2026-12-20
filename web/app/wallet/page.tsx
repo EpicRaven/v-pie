@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Avatar, Modal, modelLabel, num, pct, Top, usd, useNames } from "@/components/ui";
-import { post } from "@/lib/api";
+import { api, post } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import { useStore } from "@/lib/store";
 
@@ -77,12 +77,16 @@ export default function WalletPage() {
 }
 
 function BudgetModal({ daily, task, onClose, onSaved }: { daily: number; task: number; onClose: () => void; onSaved: () => void }) {
-  const [d, setD] = useState(daily); const [t, setT] = useState(task);
+  const [d, setD] = useState(daily); const [t, setT] = useState(task); const [pauseAt, setPauseAt] = useState(95);
   const { toast } = useStore();
+  useEffect(() => { api<{ pauseAtPct: number }>("/api/hold").then((h) => setPauseAt(h.pauseAtPct)).catch(() => {}); }, []);
   return <Modal title="Budgets" onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button>
-    <button className="btn pri" onClick={async () => { await post("/api/governance/budgets", { daily: d, task: t }); toast("Budgets saved"); onSaved(); }}>Save</button></>}>
+    <button className="btn pri" onClick={async () => { await post("/api/governance/budgets", { daily: d, task: t }); await post("/api/hold/settings", { pauseAtPct: pauseAt }); toast("Budgets saved"); onSaved(); }}>Save</button></>}>
     <div className="field"><label className="lb">Daily cap for the workspace ($)</label><input className="in" type="number" min={1} step={1} value={d} onChange={(e) => setD(Number(e.target.value))} /></div>
     <div className="field"><label className="lb">Default cap per task ($)</label><input className="in" type="number" min={0.1} step={0.1} value={t} onChange={(e) => setT(Number(e.target.value))} /></div>
-    <div className="hint">When a cap is hit, Ledger pauses the agent before its next model call and asks you in the Inbox. Per-agent caps are set on each agent.</div>
+    <div className="field"><label className="lb">Pause every squad at {pauseAt}% of the daily cap</label>
+      <input type="range" min={50} max={100} step={5} value={pauseAt} onChange={(e) => setPauseAt(Number(e.target.value))} style={{ width: "100%" }} />
+      <div className="hint">Squads stop before their next model call and resume on their own at midnight, when the daily budget resets. They also pause when Anthropic reports a low credit balance or a rate limit, and resume when it clears.</div></div>
+    <div className="hint">When a per-task cap is hit, Ledger pauses that agent and asks you in the Inbox. Per-agent caps are set on each agent.</div>
   </Modal>;
 }

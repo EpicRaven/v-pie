@@ -15,13 +15,14 @@ import { onMentions, setPaused } from "./orchestrator.js";
 import { credentialSource, listKeys, listModels } from "./providers.js";
 import { safePath } from "./sandbox.js";
 import { categories, getInstalled, installSkill, listInstalled, previewSkill, refreshCatalog, searchCatalog, uninstallSkill } from "./skills.js";
+import { endHold, holdInfo, setPauseAtPct } from "./hold.js";
 import { audit, budgets, policies, POLICY_CATEGORIES, setBudgets, setPolicies, SYSTEM } from "./settings.js";
 
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
   ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".pdf": "application/pdf" };
 
-const AUDIT_TYPES = ["inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
+const AUDIT_TYPES = ["hold.started", "hold.ended", "inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
   "connection.access", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted",
   "automation.fired", "skill.installed", "skill.removed", "squad.paused", "squad.resumed", "agent.saved", "agent.rollback", "agent.deleted", "memory.accepted"];
 
@@ -262,6 +263,10 @@ export function registerRoutes(app: FastifyInstance) {
   }));
   app.post<{ Body: Record<string, string> }>("/api/governance/policies", async (req) => setPolicies(req.body as any));
   app.post<{ Body: { daily?: number; task?: number } }>("/api/governance/budgets", async (req) => setBudgets(req.body ?? {}));
+  // Credit hold: pauses every squad near the daily cap or when Anthropic is out of credit / rate limited.
+  app.get("/api/hold", async () => holdInfo());
+  app.post("/api/hold/resume", async () => { endHold("you"); return holdInfo(); });
+  app.post<{ Body: { pauseAtPct?: number } }>("/api/hold/settings", async (req) => { if (req.body?.pauseAtPct) setPauseAtPct(req.body.pauseAtPct); return holdInfo(); });
 
   // ---------- automations ----------
   app.get("/api/automations", async () => listAutomations());
