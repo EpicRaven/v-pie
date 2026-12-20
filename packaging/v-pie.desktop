@@ -1,9 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=V-Pie
+GenericName=AI agent squads
 Comment=Agent squads that build together
-Exec=v-pie
+Exec=v-pie %U
 Icon=v-pie
 Terminal=false
 Categories=Development;
-Keywords=ai;agents;mcp;
+Keywords=ai;agents;mcp;automation;
+StartupWMClass=v-pie
+StartupNotify=true
