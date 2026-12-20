@@ -16,6 +16,8 @@ const CM = "https://claudemarketplaces.com";
 const DOCKER = "https://hub.docker.com/v2/repositories/mcp/";
 const MCPSERVERS_README = "https://raw.githubusercontent.com/wong2/awesome-mcp-servers/main/README.md";
 // A namespace publishing more than this many servers with no stars or listing elsewhere is a bulk generator.
+const GITHUB_REG = "https://api.mcp.github.com/v0/servers";
+const MCPSO = "https://mcp.so";
 const BULK = 150;
 
 const clip = (s, n) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -124,6 +126,54 @@ export async function buildMcpCatalog({ fetchImpl = fetch, log = console.log } =
     sources.mcpservers = n;
     log(`mcpservers.org: ${n} listings`);
   } catch (e) { log(`mcpservers.org skipped: ${e.message}`); }
+
+  // ---- G: GitHub MCP Registry (curated; adds GitHub stars + topics) ----
+  try {
+    const byRepo = new Map(); for (const x of byId.values()) if (x.r && !byRepo.has(x.r)) byRepo.set(x.r, x);
+    const reg = (p) => ({ npx: "npm", uvx: "pypi", docker: "oci" })[p.runtime_hint] ?? (/^https?:/.test(p.name) ? "mcpb" : /^[\w-]+$/.test(p.name) && p.runtime_hint === "uvx" ? "pypi" : "npm");
+    let cur = null, n = 0;
+    do {
+      const d = await (await get(`${GITHUB_REG}?limit=100${cur ? `&cursor=${encodeURIComponent(cur)}` : ""}`)).json();
+      for (const { server: s, ...ext } of d.servers ?? []) {
+        const gh = ext["x-github"] ?? {}, repo = (gh.name_with_owner ?? ghRepo(s.repository?.url) ?? "").toLowerCase();
+        const stars = gh.stargazer_count ?? 0, topics = (gh.topics ?? []).filter((t) => !/^mcp|model-context-protocol/.test(t)).slice(0, 6);
+        const listing = repo ? `https://github.com/mcp/${gh.name_with_owner ?? repo}` : "";
+        const hit = byId.get(s.name) ?? (repo && byRepo.get(repo));
+        if (hit) {
+          hit.s = Math.max(hit.s, stars); hit.src.push("G"); hit.r ||= repo; hit.l ||= listing;
+          if (!hit.rm.length) hit.rm = (s.remotes ?? []).filter((x) => /^https:\/\//.test(x.url ?? "") && !/\{/.test(x.url)).map((x) => [x.transport_type === "sse" ? "sse" : "http", x.url, (x.headers ?? []).filter((h) => h.is_secret).map((h) => h.name ?? "Authorization")]);
+        } else {
+          const id = `gh:${s.name}`; if (byId.has(id)) continue;
+          byId.set(id, { id, n: clip(gh.display_name || s.name.split("/").pop(), 80), d: clip(s.description, 220), v: s.version_detail?.version ?? "", w: "", r: repo,
+            rm: (s.remotes ?? []).filter((x) => /^https:\/\//.test(x.url ?? "") && !/\{/.test(x.url)).map((x) => [x.transport_type === "sse" ? "sse" : "http", x.url, (x.headers ?? []).filter((h) => h.is_secret).map((h) => h.name ?? "Authorization")]),
+            pk: (s.packages ?? []).map((p) => [reg(p), p.name, "stdio", (p.environment_variables ?? []).filter((e) => e.is_secret).map((e) => e.name)]),
+            s: stars, p: 0, t: topics, src: ["G"], u: String(s.updated_at ?? "").slice(0, 10), l: listing });
+        }
+        n++;
+      }
+      cur = d.metadata?.next_cursor;
+    } while (cur);
+    sources.github = n;
+    log(`github registry: ${n} servers`);
+  } catch (e) { log(`github registry skipped: ${e.message}`); }
+
+  // ---- S: mcp.so (its sitemap lists slugs only; mark entries it also lists, by unique repo name) ----
+  try {
+    const byName = new Map();
+    for (const x of byId.values()) { const k = (x.r.split("/")[1] ?? "").toLowerCase(); if (k) byName.set(k, byName.has(k) ? null : x); }
+    const idx = await (await get(`${MCPSO}/sitemap.xml`)).text();
+    const pages = [...idx.matchAll(/<loc>([^<]*section=servers[^<]*)<\/loc>/g)].map((m) => m[1].replace(/&amp;/g, "&"));
+    let n = 0, total = 0;
+    for (const u of pages) {
+      const xml = await (await get(u)).text();
+      for (const m of xml.matchAll(/<loc>https:\/\/mcp\.so\/servers\/([^<\/]+)<\/loc>/g)) {
+        total++; const hit = byName.get(m[1].toLowerCase());
+        if (hit && !hit.src.includes("S")) { hit.src.push("S"); hit.l ||= `${MCPSO}/servers/${m[1]}`; n++; }
+      }
+    }
+    sources.mcpso = n; sources.mcpsoListed = total;
+    log(`mcp.so: ${total} listed, ${n} matched`);
+  } catch (e) { log(`mcp.so skipped: ${e.message}`); }
 
   // ---- quality: drop bulk-generated registry entries with no signal from anywhere else ----
   const perNs = new Map();

@@ -32,6 +32,8 @@ export const SOURCES: Record<string, { label: string; url: string }> = {
   C: { label: "Claude Marketplaces", url: "https://claudemarketplaces.com/mcp" },
   D: { label: "Docker MCP Catalog", url: "https://hub.docker.com/mcp" },
   M: { label: "mcpservers.org", url: "https://mcpservers.org/" },
+  G: { label: "GitHub MCP Registry", url: "https://github.com/mcp" },
+  S: { label: "mcp.so", url: "https://mcp.so/" },
 };
 
 /** A short connection name from a server id: "io.github.stripe/agent-toolkit" → "stripe". */

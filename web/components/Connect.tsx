@@ -9,7 +9,7 @@ export type McpServer = {
   packages: { registry: string; id: string; transport: string; secrets: string[] }[];
   stars: number; pulls: number; tags: string[]; sources: string[]; updatedAt: string; listingUrl: string | null; connName: string; connected: boolean;
 };
-export const SOURCE_LABEL: Record<string, string> = { R: "MCP Registry", C: "Claude Marketplaces", D: "Docker", M: "mcpservers.org" };
+export const SOURCE_LABEL: Record<string, string> = { R: "MCP Registry", C: "Claude Marketplaces", D: "Docker", M: "mcpservers.org", G: "GitHub MCP Registry", S: "mcp.so" };
 
 type Start = { mode: "oauth"; authorizeUrl: string } | { mode: "token"; tokenUrl: string | null; reason: string } | { mode: "open"; reason: string };
 type Phase = { s: "idle" } | { s: "checking" } | { s: "browser"; url: string } | { s: "token"; tokenUrl: string | null; reason: string } | { s: "done" } | { s: "error"; msg: string };
