@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { limits } from "./cost.js";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { getAgent, llmAgents, mayUse } from "./agents.js";
@@ -85,7 +86,8 @@ export async function executeTool(job: Job, name: string, input: any): Promise<T
     case "read_file": {
       const f = safePath(squadId, String(input.path));
       if (!fs.existsSync(f)) return { content: `not found: ${input.path}`, isError: true };
-      return { content: fs.readFileSync(f, "utf8").slice(0, 30_000) };
+      const text = fs.readFileSync(f, "utf8"), cap = limits().readFileChars;
+      return { content: text.length > cap ? text.slice(0, cap) + `\n…[truncated at ${cap} of ${text.length} chars]` : text };
     }
     case "write_file": {
       const f = safePath(squadId, String(input.path));

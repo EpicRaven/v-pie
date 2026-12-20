@@ -29,6 +29,7 @@ export default function WalletPage() {
       <button className="btn pri" onClick={() => setBudgets(true)}>Budgets</button>
     </Top>
     {w && <div className="page">
+      <CostModeCard />
       <div className="grid4" style={{ marginBottom: 16 }}>
         <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Spent today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{usd(w.spentToday)} <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>/ {usd(w.dailyBudget, 0)}</span></div>
           <div className={`bar ${used > .8 ? "coral" : ""}`} style={{ marginTop: 8 }}><i style={{ width: `${Math.min(100, used * 100)}%` }} /></div></div>
@@ -60,7 +61,11 @@ export default function WalletPage() {
             ["Tool-result cache", "Same command on the same files reuses Hook's earlier output (tests, lint, installs).", `${w.toolCacheHits}/${w.toolRuns} hits`],
             ["Memory by search", "Agents pull memory and knowledge by keyword when they need it, not pasted into every message.", "on demand"],
             ["Skills load lazily", "Attached skills show only a name and description until an agent calls use_skill.", "on demand"],
-            ["Model routing", "Haiku for docs, Sonnet for building, Opus only for planning.", routing === null ? "—" : `−${pct(routing)} vs all-Opus`]].map(([t, d, v], i) =>
+            ["Model routing", "Haiku for docs, Sonnet for building, Opus only for planning.", routing === null ? "—" : `−${pct(routing)} vs all-Opus`],
+            ["Recall briefs", "Agents start with short summaries of what teammates did instead of re-reading files and history.", "no model calls"],
+            ["Scout, Recall, Hook, Plug, Ledger", "Five of the squad's agents are plain code: they never call a model.", "$0"],
+            ["Tags don't loop", "Agent-to-agent replies are capped per squad, and the same tool call three times stops the agent.", "capped"],
+            ["Credit hold", "Near the daily cap or when Anthropic is out of credit, every squad pauses and resumes on its own.", "auto"]].map(([t, d, v], i) =>
             <div key={t} className="lever"><span className="num">{i + 1}</span><div style={{ flex: 1 }}><b style={{ fontSize: 13 }}>{t}</b><div className="hint">{d}</div></div><span className="chip">{v}</span></div>)}
         </div>
       </div>
@@ -89,4 +94,17 @@ function BudgetModal({ daily, task, onClose, onSaved }: { daily: number; task: n
       <div className="hint">Squads stop before their next model call and resume on their own at midnight, when the daily budget resets. They also pause when Anthropic reports a low credit balance or a rate limit, and resume when it clears.</div></div>
     <div className="hint">When a per-task cap is hit, Ledger pauses that agent and asks you in the Inbox. Per-agent caps are set on each agent.</div>
   </Modal>;
+}
+
+type Mode = { id: string; label: string; hint: string };
+function CostModeCard() {
+  const { data, reload } = useApi<{ mode: string; modes: Mode[]; limits: { maxParallel: number; maxIterations: number } }>("/api/cost-mode", (e) => e.type === "cost.mode");
+  const { toast } = useStore();
+  if (!data) return null;
+  const set = async (m: string) => { await post("/api/cost-mode", { mode: m }); reload(); toast(`Cost mode: ${data.modes.find((x) => x.id === m)?.label}`); };
+  return <div className="card pad" style={{ marginBottom: 16 }}>
+    <div className="sec-t">Cost mode <span className="chip">applies to every squad</span><span className="r">{data.limits.maxParallel} agents at a time · up to {data.limits.maxIterations} steps per task</span></div>
+    <div className="modes">{data.modes.map((m) => <button key={m.id} className={`mode-opt ${data.mode === m.id ? "on" : ""}`} onClick={() => set(m.id)}>
+      <span className="mode-radio" /><div><b>{m.label}</b><div className="hint">{m.hint}</div></div></button>)}</div>
+  </div>;
 }

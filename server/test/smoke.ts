@@ -146,6 +146,22 @@ console.log("credit hold");
   ok(st === "done", "the squad resumes and finishes after the hold");
 }
 
+console.log("cost mode");
+{
+  ok((await api("POST", "/api/cost-mode", { mode: "economy" })).body.limits.maxParallel <= 2, "Economy runs at most 2 agents at a time");
+  const { body: { squadId: s3 } } = await api("POST", "/api/tasks", { text: "Build the settings page UI and write the docs" });
+  const end = Date.now() + 30_000;
+  while (Date.now() < end) {
+    for (const it of (await api("GET", "/api/inbox?status=pending")).body) await api("POST", `/api/inbox/${it.id}/resolve`, { decision: it.kind === "mention" ? "dismissed" : "approved" });
+    if ((await api("GET", `/api/squads/${s3}`)).body.squad.status === "done") break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const calls = (await api("GET", `/api/squads/${s3}`)).body.events.filter((e: any) => e.type === "model.call");
+  ok(calls.length > 0 && calls.every((e: any) => e.data.model === "claude-haiku-5-5" || (e.actor === "atlas" && e.data.model === "claude-sonnet-5-5")), "Economy routes builders to Haiku and Atlas to Sonnet");
+  ok((await api("GET", "/api/agents")).body.find((a: any) => a.id === "atlas").model === "claude-opus-5-5", "agents' saved models are unchanged");
+  await api("POST", "/api/cost-mode", { mode: "balanced" });
+}
+
 console.log("connectors");
 {
   const cat = (await api("GET", "/api/mcp/catalog?q=stripe&kind=remote")).body;

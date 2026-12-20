@@ -18,6 +18,7 @@ import { credentialSource, listKeys, listModels } from "./providers.js";
 import { safePath } from "./sandbox.js";
 import { categories, getInstalled, installSkill, listInstalled, previewSkill, refreshCatalog, searchCatalog, uninstallSkill } from "./skills.js";
 import { recheckSuggestions } from "./scout.js";
+import { COST_MODES, costMode, limits, setCostMode, type CostMode } from "./cost.js";
 import { recallIndex } from "./recall.js";
 import { endHold, holdInfo, setPauseAtPct } from "./hold.js";
 import { audit, budgets, policies, POLICY_CATEGORIES, setBudgets, setPolicies, SYSTEM } from "./settings.js";
@@ -27,7 +28,7 @@ const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".ht
   ".gif": "image/gif", ".webp": "image/webp", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".pdf": "application/pdf" };
 
 const AUDIT_TYPES = ["hold.started", "hold.ended", "inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
-  "connection.access", "connection.oauth", "connection.refresh_failed", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted",
+  "connection.access", "cost.mode", "connection.oauth", "connection.refresh_failed", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted",
   "automation.fired", "skill.installed", "skill.removed", "squad.paused", "squad.resumed", "agent.saved", "agent.rollback", "agent.deleted", "memory.accepted"];
 
 /** Popular remote MCP servers Plug can suggest. You paste the server URL from the provider's docs. */
@@ -292,6 +293,8 @@ export function registerRoutes(app: FastifyInstance) {
   app.post<{ Body: { daily?: number; task?: number } }>("/api/governance/budgets", async (req) => setBudgets(req.body ?? {}));
   // Credit hold: pauses every squad near the daily cap or when Anthropic is out of credit / rate limited.
   app.get("/api/hold", async () => holdInfo());
+  app.get("/api/cost-mode", async () => ({ mode: costMode(), modes: COST_MODES, limits: limits() }));
+  app.post<{ Body: { mode: CostMode } }>("/api/cost-mode", async (req) => ({ mode: setCostMode(req.body?.mode), modes: COST_MODES, limits: limits() }));
   app.get<{ Querystring: { squadId?: string } }>("/api/recall", async (req) => recallIndex(req.query.squadId));
   app.post("/api/hold/resume", async () => { endHold("you"); return holdInfo(); });
   app.post<{ Body: { pauseAtPct?: number } }>("/api/hold/settings", async (req) => { if (req.body?.pauseAtPct) setPauseAtPct(req.body.pauseAtPct); return holdInfo(); });

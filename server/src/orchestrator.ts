@@ -6,6 +6,7 @@ import { snapshot } from "./checkpoints.js";
 import { createItem } from "./inbox.js";
 import { deliver, runJob } from "./loop.js";
 import { brief } from "./recall.js";
+import { limits } from "./cost.js";
 import { createTask, getTask, rollup, updateTask } from "./tasks.js";
 import type { Job, Task } from "./types.js";
 
@@ -18,7 +19,7 @@ function enqueue(job: Omit<Job, "id">) {
   pump();
 }
 function pump() {
-  while (active < config.maxParallelAgents && queue.length) {
+  while (active < limits().maxParallel && queue.length) {
     const job = queue.shift()!;
     active++;
     runJob(job).finally(() => { active--; afterJob(job); pump(); });
@@ -103,7 +104,7 @@ export function onMentions(squadId: string, from: string, text: string, mentions
     if (deliver(squadId, a.id, line)) continue;
     // Not running: wake it with a short reply job, capped so agents can't chat forever.
     const used = mentionJobs.get(squadId) ?? 0;
-    if (from !== "you" && used >= config.maxMentionJobs) continue;
+    if (from !== "you" && used >= limits().maxMentionJobs) continue;
     mentionJobs.set(squadId, used + 1);
     enqueue({ squadId, agentId: a.id, taskId: null, kind: "mention",
       prompt: `You were tagged in the squad feed.\n${line}\n\nReply briefly with post_message if a reply is useful, otherwise do nothing.` + brief(squadId, a.id, null, text) });

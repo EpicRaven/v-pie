@@ -7,6 +7,7 @@ import { db } from "./db.js";
 import { createItem } from "./inbox.js";
 import { overBudget, record } from "./ledger.js";
 import { refreshExpiring } from "./oauth.js";
+import { effective, limits } from "./cost.js";
 import { callSucceeded, holdForError, holdState, waitForCredits } from "./hold.js";
 import { callModel } from "./model.js";
 import { executeTool, TOOLS } from "./tools.js";
@@ -85,7 +86,7 @@ export async function runJob(job: Job): Promise<void> {
   const seen = new Map<string, number>();
   let holds = 0;
   try {
-    for (let step = 0; step < config.maxIterations; step++) {
+    for (let step = 0; step < limits().maxIterations; step++) {
       // Ledger: check budgets before every call.
       await waitWhilePaused(job.squadId);
       // Credits / daily budget / rate limits: wait here, then carry on from this exact step.
@@ -105,17 +106,18 @@ export async function runJob(job: Job): Promise<void> {
 
       await refreshExpiring(); // OAuth connector tokens
       const mcp = mcpServersForRequest(agent.id);
+      const eff = effective(agent); // cost mode: model / effort / max_tokens for this call
       const betas = [
-        ...(FALLBACK_MODELS.has(agent.model) ? ["server-side-fallback-2026-07-01"] : []),
+        ...(FALLBACK_MODELS.has(eff.model) ? ["server-side-fallback-2026-07-01"] : []),
         ...(mcp.length ? ["mcp-client-2025-11-20"] : []),
       ];
       const params: Anthropic.Beta.MessageCreateParamsNonStreaming = {
-        model: agent.model,
-        max_tokens: 16000,
+        model: eff.model,
+        max_tokens: eff.maxTokens,
         ...(betas.length ? { betas } : {}),
         // Refusal fallback: re-run on a fallback model chosen by the API if this model declines.
-        ...(FALLBACK_MODELS.has(agent.model) ? { fallbacks: "default" } : {}),
-        output_config: { effort: agent.effort },
+        ...(FALLBACK_MODELS.has(eff.model) ? { fallbacks: "default" } : {}),
+        output_config: { effort: eff.effort as any },
         // Cache layout: tools → squad header (shared) → role prompt → conversation (auto-cached tail).
         cache_control: { type: "ephemeral" },
         system: [
@@ -138,9 +140,9 @@ export async function runJob(job: Job): Promise<void> {
         step--; continue; // retry this same step once the hold ends
       }
       callSucceeded();
-      const { cost } = record(job.squadId, job.taskId, agent.id, agent.model, res.usage);
+      const { cost } = record(job.squadId, job.taskId, agent.id, eff.model, res.usage);
       const said = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join(" ").slice(0, 200);
-      emit(job.squadId, "model.call", agent.id, { model: agent.model, cost, usage: res.usage, stop: res.stop_reason, taskId: job.taskId, step, ms: Date.now() - t0, said });
+      emit(job.squadId, "model.call", agent.id, { model: eff.model, cost, usage: res.usage, stop: res.stop_reason, taskId: job.taskId, step, ms: Date.now() - t0, said });
       for (const b of res.content as any[]) if (b.type === "mcp_tool_use") emit(job.squadId, "mcp.call", agent.id, { server: b.server_name, tool: b.name, taskId: job.taskId });
 
       if (res.stop_reason === "refusal") {
