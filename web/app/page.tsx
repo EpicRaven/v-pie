@@ -275,7 +275,9 @@ function AskCard({ item, events }: { item: InboxItem; events: VEvent[] }) {
 }
 
 function DoneCard({ e }: { e: VEvent }) {
-  return <div className="card post" style={{ borderColor: "#BBF7D0", background: "#FBFEFC" }}>
+  const fresh = Date.now() - e.ts < 15_000;
+  return <div className="card post done-card" style={{ borderColor: "#BBF7D0", background: "#FBFEFC" }}>
+    {fresh && <Confetti />}
     <PostHead actor="atlas" sub="the squad finished" ts={e.ts} />
     <div className="pb">Every task is done. Review the changes, then approve them or ask for fixes.
       <div className="row" style={{ marginTop: 10, gap: 8 }}><Link href="/review/" className="btn sm pri">Review changes</Link><Link href="/runs/" className="btn sm">See the trace</Link></div></div>
@@ -316,3 +318,9 @@ function SysGroup({ events }: { events: VEvent[] }) {
     <details className="more"><summary>+ {rev.length - 2} more updates</summary>{rev.slice(2).map((e) => <SysLine key={e.id} e={e} />)}</details></div>;
 }
 
+
+/** A small, quiet celebration when a squad finishes (only right after it happens). */
+function Confetti() {
+  const bits = useMemo(() => Array.from({ length: 18 }, (_, i) => ({ a: (i / 18) * 360 + Math.random() * 14, d: 40 + Math.random() * 46, c: ["#4F46E5", "#16A34A", "#F59E0B", "#0EA5E9", "#DB2777"][i % 5], delay: Math.random() * 120 })), []);
+  return <div className="confetti" aria-hidden>{bits.map((b, i) => <i key={i} style={{ background: b.c, animationDelay: `${b.delay}ms`, ["--tx" as any]: `${Math.cos(b.a * Math.PI / 180) * b.d}px`, ["--ty" as any]: `${Math.sin(b.a * Math.PI / 180) * b.d}px` }} />)}</div>;
+}

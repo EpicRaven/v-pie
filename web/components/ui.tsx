@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/lib/store";
 
 /** Solid, muted colour per agent (no black). Custom agents get a stable colour from their id. */
@@ -128,4 +128,20 @@ export function ApiLink({ path, className = "btn", children }: { path: string; c
   const [href, setHref] = useState<string | undefined>(undefined);
   useEffect(() => { import("@/lib/api").then((m) => setHref(`${m.API}${path}`)); }, [path]);
   return <a className={className} href={href}>{children}</a>;
+}
+
+/** Animates a number from its previous value to the new one (respects reduced motion). */
+export function CountUp({ value, format }: { value: number; format: (n: number) => string }) {
+  const [shown, setShown] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) { setShown(value); from.current = value; return; }
+    const start = performance.now(), a = from.current, dur = 700;
+    let raf = 0;
+    const step = (t: number) => { const k = Math.min(1, (t - start) / dur), e = 1 - Math.pow(1 - k, 3); setShown(a + (value - a) * e); if (k < 1) raf = requestAnimationFrame(step); else from.current = value; };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{format(shown)}</>;
 }

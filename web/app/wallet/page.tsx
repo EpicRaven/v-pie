@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Avatar, Modal, modelLabel, num, pct, Top, usd, useNames } from "@/components/ui";
+import { Avatar, CountUp, Modal, modelLabel, num, pct, Top, usd, useNames } from "@/components/ui";
 import { api, post } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import { useStore } from "@/lib/store";
@@ -31,13 +31,13 @@ export default function WalletPage() {
     {w && <div className="page">
       <CostModeCard />
       <div className="grid4" style={{ marginBottom: 16 }}>
-        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Spent today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{usd(w.spentToday)} <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>/ {usd(w.dailyBudget, 0)}</span></div>
+        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Spent today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}><CountUp value={w.spentToday} format={(n) => usd(n)} /> <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>/ {usd(w.dailyBudget, 0)}</span></div>
           <div className={`bar ${used > .8 ? "coral" : ""}`} style={{ marginTop: 8 }}><i style={{ width: `${Math.min(100, used * 100)}%` }} /></div></div>
-        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Saved by caching today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{usd(w.savedToday)}</div>
+        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Saved by caching today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}><CountUp value={w.savedToday} format={(n) => usd(n)} /></div>
           <div className="hint">would have been {usd(w.wouldHaveCost)}</div></div>
-        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Prompt-cache hit rate</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{pct(w.cacheHitRate)}</div>
+        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Prompt-cache hit rate</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}><CountUp value={w.cacheHitRate} format={(n) => pct(n)} /></div>
           <div className="hint">{delta === null ? `${num(w.tokens.read)} tokens read from cache` : <span className={delta >= 0 ? "ok" : "err"}>{delta >= 0 ? "▲" : "▼"} {Math.abs(Math.round(delta))} pts vs yesterday</span>}</div></div>
-        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Cost per finished task</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{usd(w.costPerTask)}</div>
+        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Cost per finished task</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{w.costPerTask === null ? "—" : <CountUp value={w.costPerTask} format={(n) => usd(n)} />}</div>
           <div className="hint">{w.finishedTasks} tasks finished today · {w.calls} model calls</div></div>
       </div>
       <div className="grid2">

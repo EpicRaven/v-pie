@@ -392,3 +392,55 @@ details.more summary::-webkit-details-marker { display: none }
 .mode-opt.on { border-color: var(--acc-b); background: var(--acc-s) }
 .mode-radio { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #D4D4D8; flex: none; margin-top: 2px; transition: border .15s }
 .mode-opt.on .mode-radio { border: 5px solid var(--acc) }
+
+/* ---------- Motion ---------- */
+@keyframes pageIn { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+@keyframes slideIn { from { opacity: 0; transform: translateY(-8px) scale(.985) } to { opacity: 1; transform: none } }
+@keyframes popIn { 0% { opacity: 0; transform: scale(.6) } 70% { transform: scale(1.12) } 100% { opacity: 1; transform: scale(1) } }
+@keyframes burst { from { opacity: .7; transform: scale(1) } to { opacity: 0; transform: scale(1.9) } }
+@keyframes draw { from { stroke-dashoffset: 10 } to { stroke-dashoffset: 0 } }
+@keyframes sheen { from { transform: translateX(-100%) } to { transform: translateX(250%) } }
+@keyframes scrimIn { from { opacity: 0 } to { opacity: 1 } }
+@keyframes modalIn { from { opacity: 0; transform: translateY(10px) scale(.98) } to { opacity: 1; transform: none } }
+@keyframes confetti { 0% { opacity: 1; transform: translate(0, 0) scale(1) } 100% { opacity: 0; transform: translate(var(--tx), calc(var(--ty) + 24px)) scale(.6) rotate(200deg) } }
+@keyframes ringPulse { 0% { box-shadow: 0 0 0 0 rgba(79,70,229,.35) } 100% { box-shadow: 0 0 0 10px rgba(79,70,229,0) } }
+
+.page { animation: pageIn .28s ease both }
+/* New feed items slide in at the top; existing ones don't re-animate (React keeps them mounted). */
+.feed > * { animation: slideIn .32s cubic-bezier(.2,.8,.2,1) both }
+.post, .sysline { animation: slideIn .32s cubic-bezier(.2,.8,.2,1) both }
+/* Lists and grids appear in a short stagger. */
+.skx-row, .conn-card, .skx-fc, .recall-row, .acard, .mode-opt { animation: rise .3s ease both }
+.skx-row:nth-child(2), .conn-card:nth-child(2), .skx-fc:nth-child(2), .acard:nth-child(2) { animation-delay: 30ms }
+.skx-row:nth-child(3), .conn-card:nth-child(3), .skx-fc:nth-child(3), .acard:nth-child(3) { animation-delay: 60ms }
+.skx-row:nth-child(4), .conn-card:nth-child(4), .skx-fc:nth-child(4), .acard:nth-child(4) { animation-delay: 90ms }
+.skx-row:nth-child(5), .conn-card:nth-child(5), .acard:nth-child(5) { animation-delay: 120ms }
+.skx-row:nth-child(6), .conn-card:nth-child(6), .acard:nth-child(6) { animation-delay: 150ms }
+.skx-row:nth-child(n+7), .conn-card:nth-child(n+7), .acard:nth-child(n+7) { animation-delay: 180ms }
+/* Progress bars: a light sheen runs along bars that are still filling. */
+.bar i { position: relative; overflow: hidden; transition: width .6s cubic-bezier(.2,.8,.2,1) }
+.bar i:not([style*="100%"])::after { content: ""; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: sheen 1.6s ease-in-out infinite }
+/* Graph: a node finishing pops its check and sends out one ring. */
+.burst { transform-origin: center; transform-box: fill-box; animation: burst .9s ease-out 1 both }
+.pop { animation: popIn .45s cubic-bezier(.2,.8,.2,1) both }
+.tick { stroke-dasharray: 10; animation: draw .35s .2s ease both }
+/* Buttons press; modals and the scrim ease in. */
+.btn:active:not(:disabled) { transform: scale(.97) }
+.btn { transition: background .12s, border-color .12s, transform .08s }
+.btn.pri:not(:disabled):hover { box-shadow: 0 4px 12px rgba(79,70,229,.25) }
+.scrim { animation: scrimIn .18s ease both }
+.modal { animation: modalIn .24s cubic-bezier(.2,.8,.2,1) both }
+.toast { animation: slideIn .25s ease both }
+/* Squad finished: confetti from the card, and the card glows once. */
+.done-card { position: relative; animation: slideIn .32s ease both, ringPulse 1.4s .2s ease-out 2 }
+.confetti { position: absolute; left: 34px; top: 30px; width: 0; height: 0; pointer-events: none; z-index: 2 }
+.confetti i { position: absolute; width: 6px; height: 9px; border-radius: 2px; animation: confetti 1.1s cubic-bezier(.15,.7,.3,1) both }
+/* Inbox badge nudges when something new needs you. */
+.badge.hot { animation: popIn .4s ease both }
+/* Nav: active item slides its accent in. */
+.nav { transition: background .15s, color .15s }
+.nav.on .ic { animation: popIn .3s ease both }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important }
+}

@@ -137,7 +137,8 @@ export function Graph({ lanes, handoffs = [], kind = "ring", width = 420, height
         <circle cx={p.x} cy={p.y} r={r} fill={atlas ? colorOf("atlas") : "#fff"} stroke={atlas ? "none" : l.state === "idle" ? "#D4D4D8" : c} strokeWidth={2} />
         <text x={p.x} y={p.y + (atlas ? 6.5 : 5)} textAnchor="middle" fontSize={atlas ? 18 : 14} fontWeight={650} fill={atlas ? "#fff" : l.state === "idle" ? "#A1A1AA" : colorOf(l.id)}
           fontFamily="var(--font)">{name(l.id).charAt(0)}</text>
-        {l.state === "done" && !atlas && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><circle r={7} fill="#16A34A" /><path d="M-3 0 -1 2 3 -2" stroke="#fff" strokeWidth={1.8} fill="none" /></g>}
+        {l.state === "done" && !atlas && <circle key={`burst-${l.id}`} cx={p.x} cy={p.y} r={r} fill="none" stroke="#16A34A" strokeWidth={2} className="burst" />}
+        {l.state === "done" && !atlas && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7} fill="#16A34A" /><path d="M-3 0 -1 2 3 -2" stroke="#fff" strokeWidth={1.8} fill="none" className="tick" /></g></g>}
         <text x={p.x} y={p.y + r + 17} textAnchor="middle" fontSize={12} fontWeight={600} fill="#18181B" fontFamily="var(--font)">{name(l.id)}</text>
       </g>;
     })}
