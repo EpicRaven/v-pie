@@ -21,6 +21,7 @@ node_modules/.bin/esbuild server/src/index.ts --bundle --platform=node --format=
   --outfile="$STAGE/opt/v-pie/server.mjs" --log-level=warning \
   --banner:js="import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);"
 cp -r web/out "$STAGE/opt/v-pie/web"
+install -Dm644 server/catalog/skills.json.gz "$STAGE/opt/v-pie/catalog/skills.json.gz"
 
 echo "› fetching Node runtime ($NODE_LINE, linux-$NARCH)"
 SUMS="$CACHE/SHASUMS256-$NODE_LINE.txt"
@@ -53,7 +54,8 @@ Maintainer: V-Pie <hello@v-pie.local>
 Description: Agent squads that build together
  V-Pie runs a squad of AI agents that split a task, build it in a shared
  workspace and talk in a social-style feed. Includes a live build flow,
- human-in-the-loop inbox, MCP connections, prompt caching and budgets.
+ human-in-the-loop inbox, review, traces, evals, automations, a skills
+ library, MCP connections, prompt caching and budgets.
  Runs locally at http://localhost:4747. Bundles its own Node.js runtime.
 CTRL
 cat > "$STAGE/DEBIAN/postinst" <<'POST'

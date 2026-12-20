@@ -6,6 +6,10 @@ import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import { getAgent, listAgents, saveAgent, seedAgents } from "./agents.js";
+import { startScheduler } from "./automations.js";
+import { seedCases } from "./evals.js";
+import { registerRoutes } from "./routes.js";
+import { audit } from "./settings.js";
 import { bus, emit, parseMentions, recentEvents } from "./bus.js";
 import { config } from "./config.js";
 import { listConnections, removeConnection, upsertConnection } from "./connections.js";
@@ -18,19 +22,27 @@ import { listTasks } from "./tasks.js";
 import type { AgentDef, VEvent } from "./types.js";
 
 seedAgents();
+seedCases();
 export const app = Fastify({ logger: false });
-await app.register(cors, { origin: true });
+// Same-origin in production; the Next dev server (port 3000) in development. Pages served from
+// /preview run sandboxed with an opaque origin, so they can't call this API as you.
+const devOrigins = new Set((process.env.VPIE_ALLOWED_ORIGINS ?? "http://localhost:3000,http://127.0.0.1:3000").split(","));
+await app.register(cors, { origin: (origin, cb) => cb(null, !origin || devOrigins.has(origin)) });
 await app.register(websocket);
 
-const squads = () => db.prepare("SELECT id, title, status, created_at FROM squads ORDER BY created_at DESC LIMIT 50").all();
+const squads = (all = false) => db.prepare(`SELECT s.id, s.title, s.status, s.created_at, s.kind, s.origin, s.paused, s.review,
+  (SELECT COALESCE(SUM(cost),0) FROM usage u WHERE u.squad_id = s.id) cost,
+  (SELECT COUNT(*) FROM inbox i WHERE i.squad_id = s.id AND i.status = 'pending') pending
+  FROM squads s ${all ? "" : "WHERE COALESCE(s.kind,'task') != 'eval'"} ORDER BY s.created_at DESC LIMIT 100`).all();
 
 app.get("/api/health", async () => ({ ok: true, mode: credentialSource(), queue: queueStats() }));
-app.get("/api/squads", async () => squads());
+app.get<{ Querystring: { all?: string } }>("/api/squads", async (req) => squads(req.query.all === "1"));
 app.get<{ Params: { id: string } }>("/api/squads/:id", async (req) => ({
   squad: db.prepare("SELECT * FROM squads WHERE id = ?").get(req.params.id),
   tasks: listTasks(req.params.id),
-  events: recentEvents(req.params.id),
+  events: recentEvents(req.params.id, 3000),
   memory: db.prepare("SELECT text, author, ts FROM memory WHERE squad_id = ? ORDER BY id").all(req.params.id),
+  cost: (db.prepare("SELECT COALESCE(SUM(cost),0) c FROM usage WHERE squad_id = ?").get(req.params.id) as any).c,
 }));
 
 app.post<{ Body: { text: string; title?: string } }>("/api/tasks", async (req, reply) => {
@@ -59,20 +71,26 @@ app.post<{ Body: Partial<AgentDef> & { name: string; role: string; prompt: strin
   const b = req.body;
   if (!b?.name || !b.role || !b.prompt) return reply.code(400).send({ error: "name, role and prompt are required" });
   const id = (b.id ?? b.name).toLowerCase().replace(/[^a-z0-9-]/g, "");
+  if (!id || ["you", "evals", "automation"].includes(id)) return reply.code(400).send({ error: "pick another handle" });
   const existing = getAgent(id);
-  const a: AgentDef = { id, name: b.name, role: b.role, prompt: b.prompt, kind: "llm",
+  if (existing?.kind === "system") return reply.code(400).send({ error: "system agents can't be replaced" });
+  const a = saveAgent({ ...existing, id, name: b.name, role: b.role, prompt: b.prompt, kind: "llm",
     model: b.model ?? existing?.model ?? "claude-sonnet-5-5", effort: b.effort ?? existing?.effort ?? "medium",
-    budgetTaskUsd: b.budgetTaskUsd ?? existing?.budgetTaskUsd ?? 1, builtin: existing?.builtin ?? false };
-  saveAgent(a);
+    budgetTaskUsd: b.budgetTaskUsd ?? existing?.budgetTaskUsd ?? 1, builtin: existing?.builtin ?? false,
+    tasks: b.tasks ?? existing?.tasks ?? [], tools: b.tools ?? existing?.tools ?? [], autonomy: b.autonomy ?? existing?.autonomy ?? "default",
+    dailyBudgetUsd: b.dailyBudgetUsd ?? existing?.dailyBudgetUsd, skills: b.skills ?? existing?.skills ?? [], bio: b.bio ?? existing?.bio ?? b.prompt.split(/(?<=\.)\s/)[0].slice(0, 140) });
+  audit("agent.saved", "you", { agent: a.id, version: a.version });
   return a;
 });
 app.patch<{ Params: { id: string }; Body: Partial<AgentDef> }>("/api/agents/:id", async (req, reply) => {
   const a = getAgent(req.params.id);
   if (!a) return reply.code(404).send({ error: "not found" });
-  const { model, effort, prompt, budgetTaskUsd, role } = req.body ?? {};
-  const next = { ...a, ...(model && { model }), ...(effort && { effort }), ...(prompt && { prompt }), ...(role && { role }),
-    ...(budgetTaskUsd !== undefined && { budgetTaskUsd }) };
-  saveAgent(next);
+  const b = req.body ?? {};
+  const allowed = ["model", "effort", "prompt", "role", "name", "bio", "budgetTaskUsd", "dailyBudgetUsd", "tasks", "tools", "autonomy", "skills"] as const;
+  const patch = Object.fromEntries(allowed.filter((k) => b[k] !== undefined && b[k] !== "").map((k) => [k, b[k]]));
+  if (a.kind === "system") for (const k of ["model", "effort", "prompt", "tools"]) delete (patch as any)[k];
+  const next = saveAgent({ ...a, ...patch });
+  audit("agent.saved", "you", { agent: next.id, version: next.version, fields: Object.keys(patch) });
   return next;
 });
 
@@ -82,10 +100,10 @@ app.post<{ Body: { provider?: "anthropic"; label?: string; key: string } }>("/ap
   const key = (req.body?.key ?? "").trim();
   if (key.length < 20) return reply.code(400).send({ error: "That doesn't look like an API key." });
   const k = addKey(req.body.provider ?? "anthropic", req.body.label ?? "", key);
-  try { const models = await fetchModels(); return { key: k, models }; }
+  try { const models = await fetchModels(); audit("key.added", "you", { last4: k.last4 }); return { key: k, models }; }
   catch (e) { deleteKey(k.id); return reply.code(400).send({ error: `Key saved but rejected by the provider: ${(e as Error).message}` }); }
 });
-app.delete<{ Params: { id: string } }>("/api/settings/keys/:id", async (req) => { deleteKey(req.params.id); return { ok: true }; });
+app.delete<{ Params: { id: string } }>("/api/settings/keys/:id", async (req) => { deleteKey(req.params.id); audit("key.removed", "you", { id: req.params.id }); return { ok: true }; });
 app.get("/api/models", async () => listModels());
 app.post("/api/models/refresh", async (_req, reply) => {
   if (credentialSource() === "mock") return reply.code(400).send({ error: "Add an API key first." });
@@ -102,6 +120,7 @@ app.post<{ Body: { name: string; url: string; token?: string } }>("/api/connecti
 app.delete<{ Params: { name: string } }>("/api/connections/:name", async (req) => { removeConnection(req.params.name); return { ok: true }; });
 
 app.get("/api/wallet", async () => wallet());
+registerRoutes(app);
 
 app.register(async (f) => {
   f.get("/ws", { websocket: true }, (socket) => {
@@ -119,6 +138,7 @@ if (fs.existsSync(webDir)) {
 }
 
 if (process.env.VPIE_NO_LISTEN !== "1") {
+  startScheduler();
   await app.listen({ port: config.port, host: "0.0.0.0" });
   console.log(`V-Pie server on http://localhost:${config.port}  ·  mode: ${credentialSource()}`);
 }

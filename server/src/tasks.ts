@@ -1,4 +1,5 @@
 import { emit } from "./bus.js";
+import { snapshot } from "./checkpoints.js";
 import { db, uid } from "./db.js";
 import type { Task } from "./types.js";
 
@@ -31,6 +32,10 @@ export function updateTask(id: string, patch: Partial<Pick<Task, "status" | "pro
   next.progress = Math.max(0, Math.min(100, Math.round(next.progress)));
   db.prepare("UPDATE tasks SET status = ?, progress = ?, stage = ?, updated_at = ? WHERE id = ?").run(next.status, next.progress, next.stage, next.updatedAt, id);
   emit(cur.squadId, "task.updated", actor, { task: next, note: note ?? null });
+  if (next.status === "done" && cur.status !== "done" && cur.parentId) {
+    const kind = (db.prepare("SELECT kind FROM squads WHERE id = ?").get(cur.squadId) as any)?.kind;
+    if (kind !== "eval") snapshot(cur.squadId, `After: ${cur.title}`);
+  }
   return next;
 }
 

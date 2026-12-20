@@ -1,34 +1,84 @@
 "use client";
 import { useState } from "react";
-import { api, type InboxItem } from "@/lib/api";
+import { post, type InboxItem } from "@/lib/api";
+import { useStore } from "@/lib/store";
+import { Icon, ServiceTile, useNames } from "./ui";
 
-/** The right controls for each kind of human-in-the-loop request. */
-export function InboxActions({ item, onDone }: { item: InboxItem; onDone?: () => void }) {
-  const [url, setUrl] = useState(""), [token, setToken] = useState(""), [answer, setAnswer] = useState(""), [err, setErr] = useState("");
-  const send = async (decision: string, extra: Record<string, unknown> = {}) => {
-    try { setErr(""); await api(`/api/inbox/${item.id}/resolve`, { method: "POST", body: { decision, ...extra } }); onDone?.(); }
-    catch (e) { setErr((e as Error).message); }
+const resolve = (id: string, decision: string, response?: string, data?: Record<string, string>) =>
+  post(`/api/inbox/${id}/resolve`, { decision, response, data });
+
+/** The controls for one thing waiting on you. Used in the feed, Live Build and the Inbox. */
+export function InboxActions({ item, onDone, full }: { item: InboxItem; onDone?: () => void; full?: boolean }) {
+  const name = useNames();
+  const { toast } = useStore();
+  const [note, setNote] = useState("");
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [denying, setDenying] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const d = item.detail ?? {};
+  const go = async (decision: string, response?: string, data?: Record<string, string>) => {
+    setBusy(true); setErr(null);
+    try { await resolve(item.id, decision, response, data); onDone?.(); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
-  if (item.status !== "pending") return <span className="chip">{item.status}{item.response ? ` · ${item.response}` : ""}</span>;
-  if (item.kind === "connection") return <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-    <input className="input" placeholder="MCP server URL (https://…)" value={url} onChange={(e) => setUrl(e.target.value)} />
-    <input className="input" placeholder="Access token (optional, stored encrypted)" type="password" value={token} onChange={(e) => setToken(e.target.value)} />
-    <div className="row"><button className="btn primary" disabled={!/^https:\/\//.test(url)} onClick={() => send("approved", { data: { url, token } })}>Connect</button>
-      <button className="btn" onClick={() => send("approved", { data: {} })}>Continue without tools</button>
-      <span className="grow" /><button className="btn" onClick={() => send("denied", { response: "Not now" })}>Not now</button></div>
-    {err && <span className="err-msg">{err}</span>}
+  if (item.status !== "pending") return <div className="hint" style={{ marginTop: 8 }}>
+    {item.status === "approved" ? "✓ Approved" : item.status === "answered" ? `✓ Answered: ${item.response ?? ""}` : item.status === "denied" ? `Denied${item.response ? `: ${item.response}` : ""}` : "Dismissed"}</div>;
+
+  if (item.kind === "connection") return <div className="mcp">
+    <div className="head">
+      <ServiceTile name={d.service ?? "?"} />
+      <div style={{ flex: 1, minWidth: 0 }}><b style={{ textTransform: "capitalize" }}>{d.service} MCP</b>
+        <div className="muted" style={{ fontSize: 12 }}>For @{name(d.requestedBy)} · {d.capability}</div></div>
+    </div>
+    <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
+      <input className="in" style={{ flex: "2 1 220px" }} placeholder={`${d.service} MCP server URL (https://…)`} value={url} onChange={(e) => setUrl(e.target.value)} />
+      <input className="in" style={{ flex: "1 1 160px" }} placeholder="Access token (stored encrypted)" type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+    </div>
+    {err && <div className="err-box" style={{ marginTop: 8 }}>{err}</div>}
+    <div className="row" style={{ marginTop: 10, justifyContent: "flex-end", gap: 8 }}>
+      <button className="btn sm" disabled={busy} onClick={() => go("denied", "Continue without it: mock it or skip.")}>Continue without it</button>
+      <button className="btn sm pri" disabled={busy || !/^https:\/\//.test(url)} onClick={() => go("approved", undefined, { url, token })}>Connect</button>
+    </div>
+    <div className="hint" style={{ marginTop: 8 }}>The token never reaches the model. V-Pie hands it to the MCP connector at call time.</div>
   </div>;
-  if (item.kind === "question") return <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-    {(item.detail.options ?? []).length > 0 && <div className="row">{item.detail.options.map((o: string) =>
-      <button key={o} className="btn soft" onClick={() => send("answered", { response: o })}>{o}</button>)}</div>}
-    <div className="row"><input className="input" placeholder="Type an answer…" value={answer} onChange={(e) => setAnswer(e.target.value)}
-      onKeyDown={(e) => e.key === "Enter" && answer && send("answered", { response: answer })} />
-      <button className="btn primary" disabled={!answer} onClick={() => send("answered", { response: answer })}>Send</button></div>
+
+  if (item.kind === "question") return <div style={{ marginTop: 10 }}>
+    {(d.options ?? []).length > 0 && <div className="picks" style={{ marginBottom: 8 }}>
+      {d.options.map((o: string) => <button key={o} className="pick" disabled={busy} onClick={() => go("answered", o)}>{o}</button>)}</div>}
+    <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (note.trim()) go("answered", note.trim()); }}>
+      <input className="in" placeholder={`Answer ${name(item.agent)}…`} value={note} onChange={(e) => setNote(e.target.value)} />
+      <button className="btn sm pri" disabled={busy || !note.trim()}>Answer</button>
+      <button type="button" className="btn sm" disabled={busy} onClick={() => go("dismissed")}>Skip</button>
+    </form>
   </div>;
-  if (item.kind === "mention") return <button className="btn sm" onClick={() => send("dismissed")}>Mark read</button>;
-  return <div className="row">
-    <button className="btn primary" onClick={() => send("approved")}>{item.kind === "budget" ? "Raise budget & continue" : "Approve"}</button>
-    <span className="grow" /><button className="btn" onClick={() => send("denied", { response: "Denied by user" })}>{item.kind === "budget" ? "Stop agent" : "Deny"}</button>
-    {err && <span className="err-msg">{err}</span>}
+
+  if (item.kind === "mention") return <form className="row" style={{ gap: 8, marginTop: 10 }} onSubmit={async (e) => {
+    e.preventDefault(); if (!note.trim()) return;
+    setBusy(true);
+    await post("/api/posts", { squadId: item.squadId, text: `@${name(item.agent)} ${note.trim()}` }).catch((x) => setErr(x.message));
+    await go("answered", note.trim()); toast(`Replied to ${name(item.agent)}`);
+  }}>
+    <input className="in" placeholder={`Reply to ${name(item.agent)}…`} value={note} onChange={(e) => setNote(e.target.value)} />
+    <button className="btn sm pri" disabled={busy || !note.trim()}>Reply</button>
+    <button type="button" className="btn sm" disabled={busy} onClick={() => go("dismissed")}>Dismiss</button>
+  </form>;
+
+  const isBudget = item.kind === "budget";
+  return <div style={{ marginTop: 10 }}>
+    {!full && d.command && <div className="toolcard"><span className="k">$</span> {d.command}</div>}
+    {!full && d.path && <div className="toolcard"><span className="k">write</span> {d.path}</div>}
+    {!full && (d.policyReason || d.reason) && <div className="hint" style={{ marginTop: 6 }}>{d.reason ? `${name(item.agent)}: “${d.reason}” · ` : ""}{d.policyReason}</div>}
+    {err && <div className="err-box" style={{ marginTop: 8 }}>{err}</div>}
+    {denying ? <form className="row" style={{ gap: 8, marginTop: 10 }} onSubmit={(e) => { e.preventDefault(); go("denied", note.trim() || undefined); }}>
+      <input autoFocus className="in" placeholder="Why? The agent sees this note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+      <button className="btn sm danger" disabled={busy}>Deny</button>
+      <button type="button" className="btn sm" onClick={() => setDenying(false)}>Back</button>
+    </form> : <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+      <button className="btn sm pri" disabled={busy} onClick={() => go("approved")}><Icon name="check" size={13} />{isBudget ? "Raise budget & continue" : "Approve once"}</button>
+      {!isBudget && d.taskId && d.command && <button className="btn sm" disabled={busy} onClick={() => go("approved", undefined, { scope: "task" })}>Approve for this task</button>}
+      <button className="btn sm" style={{ marginLeft: "auto" }} disabled={busy} onClick={() => setDenying(true)}>{isBudget ? "Stop agent" : "Deny with note"}</button>
+    </div>}
   </div>;
 }

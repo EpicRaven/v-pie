@@ -11,6 +11,17 @@ export interface AgentDef {
   prompt: string;
   budgetTaskUsd: number;
   builtin: boolean;
+  /** Edits bump this; evals compare versions. */
+  version?: number;
+  /** Kinds of work it claims (also used by Atlas and the mock router). */
+  tasks?: string[];
+  /** Tool groups it may use: files.read, files.write, shell, memory, connections, ask. Empty = all. */
+  tools?: string[];
+  autonomy?: "strict" | "default" | "auto";
+  dailyBudgetUsd?: number;
+  bio?: string;
+  /** Installed skill ids (owner/repo/name) this agent can load with use_skill. */
+  skills?: string[];
 }
 
 export type TaskStatus = "queued" | "in_progress" | "blocked" | "done" | "failed";
@@ -60,4 +71,6 @@ export interface Job {
   taskId: string | null;
   prompt: string;
   kind: "plan" | "work" | "mention" | "wrapup";
+  /** Eval runs: no human, no chatter. */
+  eval?: boolean;
 }

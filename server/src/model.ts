@@ -1,5 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { getAgent, llmAgents } from "./agents.js";
 import { config } from "./config.js";
+import { db } from "./db.js";
+import { getInstalled } from "./skills.js";
 import { anthropicClient, credentialSource } from "./providers.js";
 import { getTask } from "./tasks.js";
 import type { Job } from "./types.js";
@@ -24,10 +27,24 @@ const toolUse = (name: string, input: Record<string, unknown>) => ({ type: "tool
 const text = (t: string) => ({ type: "text", text: t, citations: null });
 
 function pickAgent(s: string) {
-  if (/\b(ui|page|screen|component|frontend|layout|design|css)\b/i.test(s)) return "pixel";
+  // Custom agents first: match the kinds of work they claim.
+  const words = s.toLowerCase();
+  const custom = llmAgents().find((a) => !a.builtin && (a.tasks ?? []).some((t) => t.length > 2 && words.includes(t.toLowerCase())));
+  if (custom) return custom.id;
+  if (/\b(ui|page|screen|component|frontend|layout|design|css|landing)\b/i.test(s)) return "pixel";
   if (/\b(docs?|documentation|readme|changelog|copy)\b/i.test(s)) return "scribe";
   return "forge";
 }
+
+/** A small SVG "screenshot" Pixel shares in the feed (the mock can't run a browser). */
+const previewSvg = (title: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="260" viewBox="0 0 390 260">
+<rect width="390" height="260" rx="14" fill="#F8FAFC"/><rect x="0" y="0" width="390" height="34" rx="14" fill="#EEF2FF"/>
+<circle cx="18" cy="17" r="5" fill="#C7D2FE"/><circle cx="34" cy="17" r="5" fill="#C7D2FE"/><circle cx="50" cy="17" r="5" fill="#C7D2FE"/>
+<text x="24" y="70" font-family="Inter,system-ui,sans-serif" font-size="17" font-weight="700" fill="#18181B">${title.replace(/[<&>]/g, "").slice(0, 34)}</text>
+<rect x="24" y="86" width="230" height="9" rx="4" fill="#E4E4E7"/><rect x="24" y="103" width="180" height="9" rx="4" fill="#E4E4E7"/>
+<rect x="24" y="132" width="104" height="72" rx="10" fill="#fff" stroke="#E4E4E7"/><rect x="143" y="132" width="104" height="72" rx="10" fill="#fff" stroke="#E4E4E7"/>
+<rect x="262" y="132" width="104" height="72" rx="10" fill="#fff" stroke="#E4E4E7"/><rect x="24" y="218" width="116" height="28" rx="8" fill="#4F46E5"/>
+<text x="44" y="237" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="600" fill="#fff">Get started</text></svg>`;
 
 async function mock(params: Params, { job, step }: ModelCtx): Promise<Msg> {
   await sleep(config.mockDelayMs);
@@ -55,28 +72,46 @@ async function mock(params: Params, { job, step }: ModelCtx): Promise<Msg> {
   }
   if (job.kind === "wrapup") return step === 0
     ? call("post_message", { text: "All subtasks are done. Summary: the squad built, tested and documented the work. Files are in the workspace. @You please review." })
-    : done("Wrapped up.");
-  if (job.kind === "mention") return step === 0
-    ? call("post_message", { text: `On it, thanks for the heads-up.` })
-    : done("ok");
+    : done("");
+  if (job.kind === "mention") {
+    const from = job.prompt.split("\n")[1]?.split(":")[0] ?? "";
+    return step === 0
+      ? call("post_message", { text: from && from !== "You" ? `Thanks @${from}, I'll pick that up in my next pass.` : "Got it, on it." })
+      : done("");
+  }
 
   const task = job.taskId ? getTask(job.taskId) : undefined;
+  const skills = (getAgent(job.agentId)?.skills ?? []).map((id) => getInstalled(id)).filter(Boolean);
+  const pre: (() => Msg)[] = skills.length ? [() => call("use_skill", { name: skills[0]!.name }, `Loading my ${skills[0]!.name} skill first.`)] : [];
   const title = task?.title ?? "task";
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32);
   const peer = job.agentId === "pixel" ? "Forge" : job.agentId === "forge" ? "Pixel" : "Forge";
   const needsService = /\b(stripe|payment|email|resend|slack)\b/i.test(title + (task?.detail ?? ""));
   const service = /email|resend/i.test(title) ? "resend" : /slack/i.test(title) ? "slack" : "stripe";
-  const script: (() => Msg)[] = job.agentId === "sentinel"
+  const written = db.prepare("SELECT path, author FROM files WHERE squad_id = ? AND author != 'sentinel' ORDER BY id LIMIT 1").get(job.squadId) as any;
+  const owner = written ? getAgent(written.author)?.name ?? "Forge" : "Forge";
+  const script: (() => Msg)[] = [...pre, ...(job.agentId === "sentinel"
     ? [
       () => call("update_task", { status: "in_progress", progress: 15, note: "writing tests" }),
       () => call("write_file", { path: `tests/${slug}.test.mjs`, content: "import assert from 'node:assert';\nassert.ok(true);\nconsole.log('1 passing');\n" }),
       () => call("run_command", { command: `node tests/${slug}.test.mjs`, reason: "run the new test" }),
       () => call("run_command", { command: "ls -R", reason: "check what the squad produced" }),
-      () => call("post_message", { text: `Tests pass. @${peer} nice work.` }),
+      () => written ? call("review_comment", { path: written.path, line: 3, text: "Add an example request and the error cases here before this ships." })
+                    : call("post_message", { text: "Nothing to review yet." }),
+      () => call("remember", { title: "Test every endpoint", decision: "Every new endpoint ships with at least one test that runs in CI.", scope: "workspace" }),
+      () => call("post_message", { text: `Tests pass. @${owner} I left one review comment on ${written?.path ?? "the docs"}.` }),
       () => call("update_task", { status: "done", progress: 100 }),
-      () => done("Verified."),
+      () => done(""),
     ]
-    : [
+    : job.agentId === "scribe" ? [
+      () => call("update_task", { status: "in_progress", progress: 20 }),
+      () => call("read_memory", {}),
+      () => call("write_file", { path: `docs/${slug}.md`, content: `# ${title}\n\nWhat the squad built, how to run it, and the decisions behind it.\n\n## Usage\n\nSee the README.\n` }),
+      () => call("remember", { decision: `Docs live in docs/ and are updated in the same task as the code.`, title: "Docs next to code" }),
+      () => call("share_resource", { path: `docs/${slug}.md`, to: ["atlas"], note: "docs ready" }),
+      () => call("update_task", { status: "done", progress: 100 }),
+      () => done(""),
+    ] : [
       () => call("update_task", { status: "in_progress", progress: 10 }),
       () => call("post_message", { text: `Starting “${title}”. @${peer} I'll share the contract when it's ready.` }),
       () => call("write_file", { path: `src/${slug}.md`, content: `# ${title}\n\nImplementation notes for ${title}.\n` }),
@@ -84,9 +119,13 @@ async function mock(params: Params, { job, step }: ModelCtx): Promise<Msg> {
       () => needsService ? call("request_connection", { service, capability: `use the ${service} API`, reason: `Needed for “${title}”.` })
                          : call("run_command", { command: "ls src", reason: "check files" }),
       () => call("share_resource", { path: `src/${slug}.md`, to: [peer.toLowerCase()], note: "contract / notes" }),
+      ...(job.agentId === "pixel" ? [
+        () => call("write_file", { path: `previews/${slug}.svg`, content: previewSvg(title) }),
+        () => call("share_resource", { path: `previews/${slug}.svg`, to: ["sentinel", "forge"], note: "first pass of the layout, check spacing on mobile" }),
+      ] : []),
       () => call("update_task", { status: "in_progress", progress: 80 }),
       () => call("update_task", { status: "done", progress: 100, note: "done" }),
-      () => done(`Finished ${title}.`),
-    ];
+      () => done(""),
+    ])];
   return (script[step] ?? script[script.length - 1])();
 }

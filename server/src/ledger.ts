@@ -1,4 +1,4 @@
-import { config } from "./config.js";
+import { budgets } from "./settings.js";
 import { db } from "./db.js";
 
 /** USD per million tokens. Cache writes use the 5-minute TTL price (1.25x input).
@@ -32,22 +32,38 @@ export function spentOnTask(taskId: string): number {
 }
 
 /** Returns a reason string if the next call would break a budget, else null. */
-export function overBudget(taskId: string | null, taskBudget: number): string | null {
-  if (spentToday() >= config.dailyBudgetUsd) return `daily budget of $${config.dailyBudgetUsd} reached`;
+export function overBudget(taskId: string | null, taskBudget: number, agent?: { id: string; dailyBudgetUsd?: number }): string | null {
+  const b = budgets();
+  if (spentToday() >= b.daily) return `daily budget of $${b.daily} reached`;
+  if (agent?.dailyBudgetUsd) {
+    const mine = (db.prepare("SELECT COALESCE(SUM(cost),0) c FROM usage WHERE agent = ? AND ts >= ?").get(agent.id, startOfDay()) as any).c;
+    if (mine >= agent.dailyBudgetUsd) return `${agent.id}'s daily budget of $${agent.dailyBudgetUsd} reached`;
+  }
   if (taskId && spentOnTask(taskId) >= taskBudget) return `task budget of $${taskBudget} reached`;
   return null;
 }
 
 export function wallet() {
-  const since = startOfDay();
-  const tot = db.prepare(`SELECT COALESCE(SUM(cost),0) cost, COALESCE(SUM(uncached_cost),0) uncached,
-    COALESCE(SUM(cache_read),0) rd, COALESCE(SUM(cache_write),0) wr, COALESCE(SUM(input),0) inp, COUNT(*) calls FROM usage WHERE ts >= ?`).get(since) as any;
+  const since = startOfDay(), yday = since - 86_400_000;
+  const totals = (from: number, to: number) => db.prepare(`SELECT COALESCE(SUM(cost),0) cost, COALESCE(SUM(uncached_cost),0) uncached,
+    COALESCE(SUM(cache_read),0) rd, COALESCE(SUM(cache_write),0) wr, COALESCE(SUM(input),0) inp, COALESCE(SUM(output),0) out, COUNT(*) calls
+    FROM usage WHERE ts >= ? AND ts < ?`).get(from, to) as any;
+  const tot = totals(since, Date.now() + 1), prev = totals(yday, since);
   const per = db.prepare(`SELECT agent, model, SUM(cost) cost, SUM(cache_read) rd, SUM(cache_write) wr, SUM(input) inp, SUM(output) out, COUNT(*) calls
     FROM usage WHERE ts >= ? GROUP BY agent, model ORDER BY cost DESC`).all(since) as any[];
   const hit = (rd: number, wr: number, inp: number) => (rd + wr + inp ? rd / (rd + wr + inp) : 0);
+  // What today would have cost with every call on Opus (same caching): the saving from model routing.
+  const o = PRICES["claude-opus-5-5"];
+  const allOpus = per.reduce((s, r) => s + (r.inp * o.in + r.wr * o.in * 1.25 + r.rd * o.read + r.out * o.out) / 1e6, 0);
+  const toolCacheHits = (db.prepare(`SELECT COUNT(*) n FROM events WHERE type = 'tool.finished' AND ts >= ? AND json_extract(data, '$.cached') = 1`).get(since) as any).n;
+  const toolRuns = (db.prepare(`SELECT COUNT(*) n FROM events WHERE type = 'tool.finished' AND ts >= ?`).get(since) as any).n;
+  const finished = (db.prepare(`SELECT COUNT(*) n FROM tasks WHERE parent_id IS NOT NULL AND status = 'done' AND updated_at >= ?`).get(since) as any).n;
   return {
     spentToday: tot.cost, wouldHaveCost: tot.uncached, savedToday: tot.uncached - tot.cost,
-    cacheHitRate: hit(tot.rd, tot.wr, tot.inp), calls: tot.calls, dailyBudget: config.dailyBudgetUsd,
+    cacheHitRate: hit(tot.rd, tot.wr, tot.inp), cacheHitRateYesterday: prev.calls ? hit(prev.rd, prev.wr, prev.inp) : null,
+    calls: tot.calls, dailyBudget: budgets().daily, taskBudget: budgets().task,
+    tokens: { read: tot.rd, write: tot.wr, uncached: tot.inp, output: tot.out },
+    allOpusCost: allOpus, toolCacheHits, toolRuns, finishedTasks: finished, costPerTask: finished ? tot.cost / finished : null,
     perAgent: per.map((r) => ({ ...r, hitRate: hit(r.rd, r.wr, r.inp) })),
   };
 }

@@ -2,6 +2,7 @@ import { getAgent, llmAgents } from "./agents.js";
 import { emit } from "./bus.js";
 import { config } from "./config.js";
 import { db, uid } from "./db.js";
+import { snapshot } from "./checkpoints.js";
 import { createItem } from "./inbox.js";
 import { deliver, runJob } from "./loop.js";
 import { createTask, getTask, rollup, updateTask } from "./tasks.js";
@@ -24,32 +25,63 @@ function pump() {
 }
 export const queueStats = () => ({ active, queued: queue.length });
 
-/** User drops a task → a new squad run → Atlas plans it. */
-export function dropTask(text: string, title?: string): string {
+export const squadKind = (squadId: string): string => (db.prepare("SELECT kind FROM squads WHERE id = ?").get(squadId) as any)?.kind ?? "task";
+
+function createSquad(text: string, title: string | undefined, kind: string, origin: string | null, by: string) {
   const squadId = uid("sq");
   const first = text.split(/[.\n]/)[0].trim();
   const t = title ?? (first.length <= 64 ? first : first.slice(0, 64).replace(/\s+\S*$/, "") + "…");
-  db.prepare("INSERT INTO squads (id, title, brief, status, created_at) VALUES (?,?,?,?,?)").run(squadId, t, text, "running", Date.now());
-  emit(squadId, "squad.created", "you", { title: t, brief: text });
-  emit(squadId, "post", "you", { text, mentions: ["atlas"] });
+  db.prepare("INSERT INTO squads (id, title, brief, status, created_at, kind, origin) VALUES (?,?,?,?,?,?,?)").run(squadId, t, text, "running", Date.now(), kind, origin);
+  emit(squadId, "squad.created", by, { title: t, brief: text, kind, origin });
+  return { squadId, title: t };
+}
+
+const rosterLine = () => llmAgents().filter((a) => a.id !== "atlas")
+  .map((a) => `${a.id}: ${a.role}${a.tasks?.length ? ` (claims: ${a.tasks.join(", ")})` : ""}`).join("; ");
+
+/** User (or an automation) drops a task → a new squad run → Atlas plans it. */
+export function dropTask(text: string, title?: string, opts: { origin?: string; by?: string } = {}): string {
+  const { squadId, title: t } = createSquad(text, title, "task", opts.origin ?? null, opts.by ?? "you");
+  emit(squadId, "post", opts.by ?? "you", { text, mentions: ["atlas"] });
   createTask({ squadId, parentId: null, title: t, detail: text, agent: "atlas", stage: "plan" });
-  const roster = llmAgents().filter((a) => a.id !== "atlas").map((a) => `${a.id}: ${a.role}`).join("; ");
   enqueue({ squadId, agentId: "atlas", taskId: null, kind: "plan",
-    prompt: `TASK: ${text}\n\nBreak this into subtasks with create_subtasks. Available agents: ${roster}. Then post one short message summarising the plan.` });
+    prompt: `TASK: ${text}\n\nBreak this into subtasks with create_subtasks. Available agents: ${rosterLine()}. Then post one short message summarising the plan.` });
   return squadId;
+}
+
+/** Eval run: one agent, one task, no human and no chatter. Atlas evals test planning only. */
+export function runAgentTask(agentId: string, title: string, brief: string, origin: string): string {
+  const { squadId } = createSquad(brief, `Eval · ${title}`, "eval", origin, "evals");
+  const root = createTask({ squadId, parentId: null, title, detail: brief, agent: "atlas", stage: "plan" });
+  if (agentId === "atlas") {
+    enqueue({ squadId, agentId: "atlas", taskId: null, kind: "plan", eval: true,
+      prompt: `TASK: ${brief}\n\nBreak this into subtasks with create_subtasks. Available agents: ${rosterLine()}. Then post one short message summarising the plan.` });
+  } else {
+    const t = createTask({ squadId, parentId: root.id, title, detail: brief, agent: agentId, stage: agentId === "sentinel" ? "verify" : "build" });
+    startWork(t, true);
+  }
+  return squadId;
+}
+
+export function setPaused(squadId: string, paused: boolean) {
+  db.prepare("UPDATE squads SET paused = ? WHERE id = ?").run(paused ? 1 : 0, squadId);
+  emit(squadId, paused ? "squad.paused" : "squad.resumed", "you", {});
 }
 
 export function onSubtasksCreated(squadId: string, subs: { title: string; detail: string; agent: string }[]): Task[] {
   const root = db.prepare("SELECT id FROM tasks WHERE squad_id = ? AND parent_id IS NULL").get(squadId) as any;
   const created = subs.map((s) => createTask({ squadId, parentId: root.id, title: s.title, detail: s.detail,
     agent: s.agent.toLowerCase(), stage: s.agent.toLowerCase() === "sentinel" ? "verify" : "build" }));
+  emit(squadId, "plan.created", "atlas", { taskIds: created.map((t) => t.id) });
+  if (squadKind(squadId) === "eval") return created; // planning eval: don't build
+  snapshot(squadId, "Plan ready");
   // Builders start now; Sentinel starts when the builders are done.
   for (const t of created.filter((t) => t.agent !== "sentinel")) startWork(t);
   return created;
 }
 
-function startWork(t: Task) {
-  enqueue({ squadId: t.squadId, agentId: t.agent, taskId: t.id, kind: "work",
+function startWork(t: Task, evalRun = false) {
+  enqueue({ squadId: t.squadId, agentId: t.agent, taskId: t.id, kind: "work", eval: evalRun,
     prompt: `Your task (id ${t.id}): ${t.title}\nDetails: ${t.detail}\n\nDo the work in the shared workspace, keep the squad posted, and mark the task done with update_task when finished.` });
 }
 
@@ -76,7 +108,22 @@ export function onMentions(squadId: string, from: string, text: string, mentions
   }
 }
 
+function finishSquad(squadId: string, rootId?: string) {
+  db.prepare("UPDATE squads SET status = 'done' WHERE id = ?").run(squadId);
+  if (rootId) updateTask(rootId, { status: "done" }, "atlas");
+  emit(squadId, "squad.done", "atlas", {});
+}
+
 function afterJob(job: Job) {
+  if (job.eval) {
+    if (job.kind === "work" && job.taskId) {
+      const t = getTask(job.taskId);
+      if (t && t.status !== "done" && t.status !== "failed") updateTask(t.id, { status: "failed" }, "atlas", "ended early");
+    }
+    const root = db.prepare("SELECT id FROM tasks WHERE squad_id = ? AND parent_id IS NULL").get(job.squadId) as any;
+    finishSquad(job.squadId, root?.id);
+    return;
+  }
   // A worker job that ended without finishing its task is marked failed so the run can't hang.
   if (job.kind === "work" && job.taskId) {
     const t = getTask(job.taskId);
@@ -90,7 +137,7 @@ function afterJob(job: Job) {
   const builders = subs.filter((t) => t.agent !== "sentinel");
   const verify = subs.filter((t) => t.agent === "sentinel" && t.status === "queued");
   if (verify.length && builders.every((t) => t.status === "done" || t.status === "failed")) {
-    verify.forEach(startWork);
+    verify.forEach((t) => startWork(t));
     return;
   }
   const status = (db.prepare("SELECT status FROM squads WHERE id = ?").get(job.squadId) as any)?.status;
@@ -99,8 +146,6 @@ function afterJob(job: Job) {
     enqueue({ squadId: job.squadId, agentId: "atlas", taskId: null, kind: "wrapup",
       prompt: `All subtasks are finished:\n${subs.map((t) => `- ${t.title} (${t.agent}): ${t.status}`).join("\n")}\n\nPost a short summary for @You and stop.` });
   } else if (status === "wrapping" && job.kind === "wrapup") {
-    db.prepare("UPDATE squads SET status = 'done' WHERE id = ?").run(job.squadId);
-    updateTask(root.id, { status: "done" }, "atlas");
-    emit(job.squadId, "squad.done", "atlas", {});
+    finishSquad(job.squadId, root.id);
   }
 }

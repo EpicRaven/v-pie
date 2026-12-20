@@ -1,61 +1,56 @@
 "use client";
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useState } from "react";
+import { modelLabel, Top } from "@/components/ui";
+import { del, patch, post } from "@/lib/api";
+import { useApi } from "@/lib/live";
+import { useStore } from "@/lib/store";
 
 export default function SettingsPage() {
-  const [keys, setKeys] = useState<any[]>([]), [mode, setMode] = useState(""), [models, setModels] = useState<any[]>([]), [conns, setConns] = useState<any[]>([]);
-  const [label, setLabel] = useState(""), [key, setKey] = useState(""), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [c, setC] = useState({ name: "", url: "", token: "" });
-  const load = () => {
-    api("/api/settings/keys").then((r) => { setKeys(r.keys); setMode(r.mode); });
-    api("/api/models").then(setModels); api("/api/connections").then(setConns);
-  };
-  useEffect(load, []);
+  const { data: k, reload } = useApi<{ keys: { id: string; provider: string; label: string; last4: string; createdAt: number }[]; mode: string }>("/api/settings/keys");
+  const { data: models, setData: setModels } = useApi<any[]>("/api/models");
+  const { agents, reloadAgents } = useStore();
+  const [label, setLabel] = useState(""); const [key, setKey] = useState(""); const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const mode = k?.mode ?? "";
   const addKey = async () => {
     setBusy(true); setMsg(null);
-    try { const r = await api("/api/settings/keys", { method: "POST", body: { provider: "anthropic", label, key } });
-      setKey(""); setLabel(""); setMsg({ ok: true, text: `Key saved. Found ${r.models.length} models.` }); load(); }
+    try { const r = await post("/api/settings/keys", { provider: "anthropic", label, key }); setKey(""); setLabel(""); setMsg({ ok: true, text: `Key saved. Found ${r.models?.length ?? 0} models.` }); reload(); setModels(r.models ?? models); }
     catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); }
   };
-  const refresh = async () => { setBusy(true); try { setModels(await api("/api/models/refresh", { method: "POST" })); setMsg({ ok: true, text: "Models refreshed." }); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); } };
-  const addConn = async () => { try { setConns(await api("/api/connections", { method: "POST", body: c })); setC({ name: "", url: "", token: "" }); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); } };
-
+  const refresh = async () => { setBusy(true); try { setModels(await post("/api/models/refresh")); setMsg({ ok: true, text: "Models refreshed." }); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); } };
+  const llm = agents.filter((a) => a.kind === "llm");
   return <>
-    <div className="top"><h1>Models & keys</h1><span className="sub">Add a provider key, fetch the models it can use, then pick a model per agent.</span></div>
-    <div className="page" style={{ maxWidth: 980 }}>
+    <Top title="Models & Keys" sub="Add a provider key, fetch the models it can use, then pick a model per agent" />
+    <div className="page"><div className="col" style={{ maxWidth: 980 }}>
       <div className="card pad">
-        <div className="sec">API keys <span className={`chip ${mode === "mock" ? "warn" : "ok"}`}>{mode === "mock" ? "mock mode: agents are scripted, no cost" : mode === "env" ? "live · key from environment" : "live · key from this page"}</span></div>
+        <div className="sec-t">API keys <span className={`chip ${mode === "mock" ? "c-amber" : "c-green"}`}>{mode === "mock" ? "Demo mode: agents are scripted, no cost" : mode === "env" ? "Live · key from environment" : "Live · key from this page"}</span></div>
         <div className="row">
-          <select className="input" style={{ width: 160 }} defaultValue="anthropic"><option value="anthropic">Anthropic</option></select>
-          <input className="input" style={{ width: 200 }} placeholder="Label (e.g. Personal)" value={label} onChange={(e) => setLabel(e.target.value)} />
-          <input className="input" type="password" placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="btn primary" disabled={busy || key.length < 20} onClick={addKey}>{busy ? "Checking…" : "Save & fetch models"}</button>
+          <select className="in" style={{ width: 140 }} defaultValue="anthropic"><option value="anthropic">Anthropic</option></select>
+          <input className="in" style={{ width: 180 }} placeholder="Label (e.g. Personal)" value={label} onChange={(e) => setLabel(e.target.value)} />
+          <input className="in" type="password" placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button className="btn pri" style={{ whiteSpace: "nowrap" }} disabled={busy || key.length < 20} onClick={addKey}>{busy ? "Checking…" : "Save & fetch models"}</button>
         </div>
-        {msg && <div className={msg.ok ? "sub" : "err-msg"} style={{ marginTop: 8, color: msg.ok ? "var(--ok)" : undefined }}>{msg.text}</div>}
-        <div className="sub" style={{ marginTop: 8 }}>Keys are encrypted at rest (AES-256-GCM), never shown again and never put into prompts. Saving a key switches agents from mock to live.</div>
-        {keys.length > 0 && <table className="tbl" style={{ marginTop: 12 }}><thead><tr><th>Provider</th><th>Label</th><th>Key</th><th>Added</th><th></th></tr></thead><tbody>
-          {keys.map((k) => <tr key={k.id}><td>{k.provider}</td><td>{k.label}</td><td className="mono">••••{k.last4}</td><td>{new Date(k.createdAt).toLocaleDateString()}</td>
-            <td style={{ textAlign: "right" }}><button className="btn sm" onClick={async () => { await api(`/api/settings/keys/${k.id}`, { method: "DELETE" }); load(); }}>Remove</button></td></tr>)}</tbody></table>}
+        {msg && <div className={msg.ok ? "hint ok" : "err-box"} style={{ marginTop: 8 }}>{msg.text}</div>}
+        <div className="hint" style={{ marginTop: 8 }}>Keys are encrypted at rest (AES-256-GCM), never shown again and never put into prompts. Saving a key switches agents from demo to live.</div>
+        {!!k?.keys.length && <table className="tbl" style={{ marginTop: 12 }}><thead><tr><th>Provider</th><th>Label</th><th>Key</th><th>Added</th><th /></tr></thead><tbody>
+          {k.keys.map((x) => <tr key={x.id}><td>{x.provider}</td><td>{x.label}</td><td className="mono">••••{x.last4}</td><td>{new Date(x.createdAt).toLocaleDateString()}</td>
+            <td style={{ textAlign: "right" }}><button className="btn sm danger" onClick={async () => { await del(`/api/settings/keys/${x.id}`); reload(); }}>Remove</button></td></tr>)}</tbody></table>}
       </div>
       <div className="card pad">
-        <div className="sec">Available models <span className="grow" /><button className="btn sm" disabled={busy || mode === "mock"} onClick={refresh}>Refresh</button></div>
-        {models.length === 0 ? <div className="sub">No models fetched yet. Add a key above; the list comes straight from the provider's Models API.</div>
+        <div className="sec-t">Model per agent <span className="r">changing a model creates a new agent version</span></div>
+        <table className="tbl"><thead><tr><th>Agent</th><th>Role</th><th>Model</th><th>Effort</th></tr></thead><tbody>
+          {llm.map((a) => <tr key={a.id}><td><b>{a.name}</b></td><td className="ink2">{a.role}</td>
+            <td><select className="in" style={{ padding: "4px 8px" }} value={a.model} onChange={async (e) => { await patch(`/api/agents/${a.id}`, { model: e.target.value }); reloadAgents(); }}>
+              {[...new Set([a.model, "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", ...(models ?? []).map((m) => m.id)])].map((m) => <option key={m} value={m}>{modelLabel(m)}</option>)}</select></td>
+            <td><select className="in" style={{ padding: "4px 8px" }} value={a.effort} onChange={async (e) => { await patch(`/api/agents/${a.id}`, { effort: e.target.value }); reloadAgents(); }}>
+              {["low", "medium", "high"].map((x) => <option key={x}>{x}</option>)}</select></td></tr>)}</tbody></table>
+      </div>
+      <div className="card pad">
+        <div className="sec-t">Available models <button className="btn sm" style={{ marginLeft: "auto" }} disabled={busy || mode === "mock"} onClick={refresh}>Refresh</button></div>
+        {!models?.length ? <div className="hint">No models fetched yet. Add a key above; the list comes straight from the provider's Models API.</div>
           : <table className="tbl"><thead><tr><th>Model id</th><th>Name</th><th>Context window</th></tr></thead><tbody>
-            {models.map((m) => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.displayName}</td><td>{m.maxInputTokens ? `${(m.maxInputTokens / 1000).toLocaleString()}k` : "–"}</td></tr>)}</tbody></table>}
+            {models.map((m) => <tr key={m.id}><td className="mono">{m.id}</td><td>{m.displayName ?? m.display_name}</td><td>{(m.maxInputTokens ?? m.max_input_tokens) ? `${((m.maxInputTokens ?? m.max_input_tokens) / 1000).toLocaleString()}k` : "—"}</td></tr>)}</tbody></table>}
       </div>
-      <div className="card pad">
-        <div className="sec">MCP connections <span className="sub" style={{ fontWeight: 400 }}>Plug requests these during builds; you can also add them here</span></div>
-        <div className="row">
-          <input className="input" style={{ width: 160 }} placeholder="name (e.g. github)" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />
-          <input className="input" placeholder="https://… MCP server URL" value={c.url} onChange={(e) => setC({ ...c, url: e.target.value })} />
-          <input className="input" style={{ width: 220 }} type="password" placeholder="token (optional)" value={c.token} onChange={(e) => setC({ ...c, token: e.target.value })} />
-          <button className="btn" disabled={!c.name || !c.url} onClick={addConn}>Add</button>
-        </div>
-        {conns.length > 0 && <table className="tbl" style={{ marginTop: 12 }}><thead><tr><th>Name</th><th>URL</th><th>Status</th><th>Requested by</th><th></th></tr></thead><tbody>
-          {conns.map((x) => <tr key={x.name}><td><b>{x.name}</b></td><td className="mono">{x.url ?? "–"}</td>
-            <td><span className={`chip ${x.status === "connected" ? "ok" : x.status === "pending" ? "warn" : ""}`}>{x.status}</span></td><td>{x.requestedBy}</td>
-            <td style={{ textAlign: "right" }}><button className="btn sm" onClick={async () => { await api(`/api/connections/${x.name}`, { method: "DELETE" }); load(); }}>Remove</button></td></tr>)}</tbody></table>}
-      </div>
-    </div>
+    </div></div>
   </>;
 }

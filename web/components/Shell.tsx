@@ -1,40 +1,82 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
-import { api } from "@/lib/api";
-import { useEvents } from "@/lib/live";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import "@fontsource-variable/inter";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
+import { StoreProvider, useStore } from "@/lib/store";
+import { Avatar, Icon, usd } from "./ui";
 
-const NAV: [string, string, string][] = [
-  ["Workspace", "/", "Squad feed"], ["Workspace", "/inbox/", "Inbox"],
-  ["Build", "/agents/", "Agents"], ["Operate", "/wallet/", "Wallet & cache"], ["Operate", "/settings/", "Models & keys"],
+const NAV: { group: string; items: { href: string; label: string; icon: string; badge?: "inbox" | "connections" | "review" }[] }[] = [
+  { group: "Workspace", items: [
+    { href: "/", label: "Squad Feed", icon: "feed" }, { href: "/build/", label: "Live Build", icon: "build" },
+    { href: "/inbox/", label: "Inbox", icon: "inbox", badge: "inbox" }, { href: "/review/", label: "Review", icon: "review" },
+  ] },
+  { group: "Build", items: [
+    { href: "/agents/", label: "Agents", icon: "agents" }, { href: "/skills/", label: "Skills", icon: "skills" },
+    { href: "/memory/", label: "Memory & Knowledge", icon: "memory" }, { href: "/connections/", label: "Connections", icon: "connections", badge: "connections" },
+    { href: "/automations/", label: "Automations", icon: "automations" },
+  ] },
+  { group: "Operate", items: [
+    { href: "/runs/", label: "Runs & Traces", icon: "runs" }, { href: "/evals/", label: "Evals", icon: "evals" },
+    { href: "/wallet/", label: "Wallet & Cache", icon: "wallet" }, { href: "/governance/", label: "Governance", icon: "governance" },
+    { href: "/settings/", label: "Models & Keys", icon: "keys" },
+  ] },
 ];
 
-export function Shell({ children }: { children: ReactNode }) {
-  const path = usePathname();
-  const [pending, setPending] = useState(0);
-  const [mode, setMode] = useState<string>("…");
-  const refresh = () => {
-    api("/api/inbox?status=pending").then((x: any[]) => setPending(x.length)).catch(() => {});
-    api("/api/health").then((h) => setMode(h.mode)).catch(() => setMode("offline"));
-  };
-  useEffect(refresh, []);
-  useEvents((e) => { if (e.type.startsWith("inbox.")) refresh(); });
-  let group = "";
-  return <div className="app">
-    <aside className="rail">
-      <div className="logo"><i />V-Pie</div>
-      {NAV.map(([g, href, label]) => {
-        const head = g !== group ? <h6 key={g}>{(group = g)}</h6> : null;
-        const on = href === "/" ? path === "/" : path?.startsWith(href.replace(/\/$/, ""));
-        return <div key={href}>{head}<Link className={`nav ${on ? "on" : ""}`} href={href}>{label}
-          {href === "/inbox/" && pending > 0 && <span className="b">{pending}</span>}</Link></div>;
-      })}
-      <Link href="/settings/" className="mode">
-        <span className="dot" style={{ background: mode === "mock" ? "#F59E0B" : mode === "offline" ? "#DC2626" : "#16A34A" }} />
-        {mode === "mock" ? "Mock mode · add a key" : mode === "offline" ? "Server offline" : "Live · using your key"}
-      </Link>
-    </aside>
-    <main className="main">{children}</main>
+function SquadSwitcher() {
+  const { squads, squad, setSquadId } = useStore();
+  const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h);
+  }, []);
+  return <div className="wsw" ref={ref}>
+    <button onClick={() => setOpen(!open)}><span className="d" /><span className="nm">{squad?.title ?? "No squad yet"}</span><span className="muted"><Icon name="chevron" size={14} /></span></button>
+    {open && <div className="menu">
+      <button onClick={() => { setSquadId(null); setOpen(false); router.push("/"); }}><Icon name="plus" size={14} /> New squad: drop a task</button>
+      {squads.length > 0 && <div className="sep" />}
+      {squads.map((s) => <button key={s.id} onClick={() => { setSquadId(s.id); setOpen(false); }}>
+        <span className="d" style={{ width: 7, height: 7, borderRadius: 2, flex: "none", background: s.status === "done" ? "#16A34A" : "var(--acc)" }} />
+        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: s.id === squad?.id ? 650 : 500 }}>{s.title}</span>
+        {s.pending ? <span className="badge hot">{s.pending}</span> : <span className="muted" style={{ fontSize: 11 }}>{s.status === "done" ? "done" : s.origin?.startsWith("automation") ? "auto" : ""}</span>}
+      </button>)}
+    </div>}
   </div>;
+}
+
+function Rail() {
+  const path = usePathname();
+  const { pendingInbox, pendingConnections, spent, budget, mode, squad } = useStore();
+  const badges = { inbox: pendingInbox, connections: pendingConnections, review: 0 };
+  const isOn = (href: string) => (href === "/" ? path === "/" : path.startsWith(href.replace(/\/$/, "")));
+  return <aside className="rail">
+    <Link href="/" className="logo"><span className="mark" />V-Pie</Link>
+    <SquadSwitcher />
+    {NAV.map((g) => <div key={g.group}>
+      <h6>{g.group}</h6>
+      {g.items.map((it) => {
+        const n = it.badge ? badges[it.badge] : 0;
+        return <Link key={it.href} href={it.href} className={`nav ${isOn(it.href) ? "on" : ""}`}>
+          <span className="ic"><Icon name={it.icon} size={16} /></span>{it.label}
+          {n > 0 && <span className="badge hot">{n}</span>}
+          {it.href === "/" && squad?.pending ? null : null}
+        </Link>;
+      })}
+    </div>)}
+    <div style={{ height: 14, flex: "none" }} />
+    <div className="me">
+      <Avatar id="you" size="sm" />
+      <div style={{ fontWeight: 600, fontSize: 13, minWidth: 0 }}>You<small>Owner · {usd(spent)} / ${budget} today</small></div>
+    </div>
+    <Link href="/settings/" className="mode"><span className={`dot ${mode === "mock" ? "mock" : mode === "offline" ? "off" : ""}`} />
+      {mode === "mock" ? "Demo mode · add a key for live models" : mode === "offline" ? "Server offline" : mode === "…" ? "Connecting…" : `Live · ${mode === "env" ? "key from environment" : "your API key"}`}</Link>
+  </aside>;
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  return <StoreProvider><div className="app"><Rail /><main className="main">{children}</main></div></StoreProvider>;
 }

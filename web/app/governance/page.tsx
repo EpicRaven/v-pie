@@ -1,0 +1,112 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { clock, Seg, Top, useNames, ApiLink } from "@/components/ui";
+import { API, post } from "@/lib/api";
+import { useApi } from "@/lib/live";
+import { useStore } from "@/lib/store";
+
+type Action = "allow" | "ask" | "block";
+type Gov = { policies: Record<string, Action>; categories: { id: string; label: string; hint: string }[]; budgets: { daily: number; task: number };
+  sandbox: { mode: string; timeoutSec: number; network: string; limits: string; maxParallelAgents: number; alwaysBlocked: string[] };
+  keys: { id: string; provider: string; label: string; last4: string }[]; mode: string; models: number };
+type Audit = { id: number; ts: number; type: string; actor: string; squadTitle: string | null; data: any };
+
+function describe(a: Audit, name: (id: string) => string): string {
+  const d = a.data ?? {};
+  switch (a.type) {
+    case "inbox.resolved": return `${d.decision === "denied" ? "Denied" : d.decision === "approved" ? "Approved" : "Answered"} ${d.title ?? "a request"}${d.scope === "task" ? " for the rest of the task" : ""}`;
+    case "tool.blocked": return `Blocked ${d.command ?? "a command"}${d.reason ? ` · ${d.reason}` : ""}`;
+    case "policy.changed": return `Changed policy: ${d.category} ${d.from} → ${d.to}`;
+    case "budget.changed": return `Changed budgets: daily $${d.to?.daily}, per task $${d.to?.task}`;
+    case "connection.connected": return `Connected ${d.name}`;
+    case "connection.denied": return `Denied ${d.name}`;
+    case "connection.removed": return `Removed ${d.name}`;
+    case "connection.access": return `Changed who can use ${d.name}`;
+    case "key.added": return `Added an API key${d.label ? ` (${d.label})` : ""}`;
+    case "key.removed": return "Removed an API key";
+    case "review.approved": return "Approved the review";
+    case "review.changes": return "Requested changes";
+    case "checkpoint.restored": return `Restored checkpoint “${d.label ?? ""}”`;
+    case "automation.saved": return `Saved automation ${d.name ?? ""}`;
+    case "automation.deleted": return "Deleted an automation";
+    case "automation.fired": return `Automation started a run (${d.reason ?? "schedule"})`;
+    case "skill.installed": return `Installed skill ${d.id}`;
+    case "skill.removed": return `Uninstalled skill ${d.id}`;
+    case "squad.paused": return "Paused the squad";
+    case "squad.resumed": return "Resumed the squad";
+    case "agent.saved": return `Saved ${name(d.agent)} v${d.version ?? 1}`;
+    case "agent.rollback": return `Rolled ${name(d.agent)} back to v${d.to}`;
+    case "agent.deleted": return `Deleted agent ${d.agent}`;
+    case "memory.accepted": return `Accepted a workspace rule: ${String(d.text ?? "").slice(0, 60)}`;
+    default: return a.type;
+  }
+}
+
+export default function GovernancePage() {
+  const { data: g, reload } = useApi<Gov>("/api/governance", (e) => e.type === "policy.changed" || e.type === "key.added" || e.type === "key.removed");
+  const { data: audit } = useApi<Audit[]>("/api/audit", () => true);
+  const { toast } = useStore();
+  const name = useNames();
+  const [p, setP] = useState<Record<string, Action> | null>(null);
+  useEffect(() => { if (g && !p) setP(g.policies); }, [g, p]);
+  const dirty = !!(g && p && JSON.stringify(g.policies) !== JSON.stringify(p));
+  const save = async () => { if (!p) return; await post("/api/governance/policies", p); reload(); toast("Policy saved"); };
+  const LABEL: Record<Action, string> = { allow: "Allow", ask: "Ask", block: "Block" };
+
+  return <>
+    <Top title="Governance" sub="Policies, sandbox, models, secrets and audit">
+      <ApiLink path="/api/audit.csv">Export audit log</ApiLink>
+      <button className="btn pri" disabled={!dirty} onClick={save}>{dirty ? "Save policy" : "Saved"}</button>
+    </Top>
+    {g && p && <div className="page"><div className="grid2">
+      <div className="col">
+        <div className="card pad">
+          <div className="sec-t">Action policies <span className="chip">workspace default</span><span className="r">agents can only be stricter</span></div>
+          {g.categories.map((c) => <div key={c.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
+            <div style={{ flex: 1 }}><b style={{ fontSize: 13 }}>{c.label}</b><div className="hint">{c.hint}</div></div>
+            <div className="seg">{(["allow", "ask", "block"] as Action[]).map((a) => <button key={a} className={`${p[c.id] === a ? `on ${a}` : ""}`} onClick={() => setP({ ...p, [c.id]: a })}>{LABEL[a]}</button>)}</div>
+          </div>)}
+          <div className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
+            <div style={{ flex: 1 }}><b style={{ fontSize: 13 }}>Destructive commands</b><div className="hint">{g.sandbox.alwaysBlocked.join(" · ")}</div></div>
+            <span className="chip c-red">Always blocked</span></div>
+        </div>
+        <div className="card pad">
+          <div className="sec-t">Sandbox</div>
+          <dl className="kv">
+            <dt>Runtime</dt><dd>{g.sandbox.mode === "docker" ? "Docker container per command" : "Squad workspace folder on this machine"}</dd>
+            <dt>Limits</dt><dd>{g.sandbox.limits} · {g.sandbox.timeoutSec}s per command</dd>
+            <dt>Network</dt><dd>{g.sandbox.network}</dd>
+            <dt>Parallel agents</dt><dd>{g.sandbox.maxParallelAgents}</dd>
+            <dt>Git</dt><dd>agents never push, merge or deploy without your approval</dd>
+          </dl>
+          {g.sandbox.mode !== "docker" && <div className="hint" style={{ marginTop: 10 }}>Set <span className="mono">VPIE_SANDBOX=docker</span> to run each command in a container with no network.</div>}
+        </div>
+      </div>
+      <div className="col">
+        <div className="card pad">
+          <div className="sec-t">Models & keys <Link href="/settings/" className="r tag">Manage →</Link></div>
+          <table className="tbl"><thead><tr><th>Provider</th><th>Models</th><th>Key</th><th>Mode</th></tr></thead><tbody>
+            <tr><td><b>Anthropic</b></td><td>{g.models ? `${g.models} fetched` : "Opus, Sonnet, Haiku"}</td>
+              <td>{g.keys.length ? <span className="chip c-green">your key ••••{g.keys[0].last4}</span> : g.mode === "env" ? <span className="chip c-green">from environment</span> : <span className="chip">none</span>}</td>
+              <td>{g.mode === "mock" ? <span className="chip c-amber">demo (scripted)</span> : <span className="chip c-acc">live</span>}</td></tr></tbody></table>
+          <div className="hint" style={{ marginTop: 10 }}>Keys are encrypted at rest and never placed in prompts. MCP tokens are attached at the tool-call boundary, so agents never see them.</div>
+        </div>
+        <div className="card pad">
+          <div className="sec-t">Team <span className="chip">1 member</span></div>
+          <table className="tbl"><thead><tr><th>Member</th><th>Role</th><th>Can approve</th></tr></thead><tbody>
+            <tr><td><b>You</b></td><td>Owner</td><td>everything</td></tr></tbody></table>
+          <div className="hint" style={{ marginTop: 8 }}>V-Pie runs as a single-user app on your machine. Every decision below is recorded as yours.</div>
+        </div>
+        <div className="card pad">
+          <div className="sec-t">Audit log <span className="r">{audit?.length ?? 0} recent</span></div>
+          <div style={{ maxHeight: 420, overflowY: "auto" }}><table className="tbl"><thead><tr><th>Time</th><th>Actor</th><th>Action</th></tr></thead><tbody>
+            {(audit ?? []).slice(0, 120).map((a) => <tr key={a.id}><td className="mono muted" style={{ fontSize: 11.5 }}>{new Date(a.ts).toDateString() === new Date().toDateString() ? clock(a.ts) : new Date(a.ts).toLocaleDateString()}</td>
+              <td style={{ whiteSpace: "nowrap" }}>{name(a.actor)}</td>
+              <td className={a.type === "tool.blocked" || a.data?.decision === "denied" ? "err" : ""}>{describe(a, name)}{a.squadTitle && <span className="muted"> · {a.squadTitle}</span>}</td></tr>)}
+          </tbody></table>{!audit?.length && <div className="hint">Approvals, blocks, policy and key changes appear here.</div>}</div>
+        </div>
+      </div>
+    </div></div>}
+  </>;
+}

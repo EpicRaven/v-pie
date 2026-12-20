@@ -1,33 +1,88 @@
 "use client";
-import { useEffect, useState } from "react";
-import { Avatar, nameOf } from "@/components/ui";
-import { api } from "@/lib/api";
-import { useEvents } from "@/lib/live";
+import Link from "next/link";
+import { useState } from "react";
+import { Avatar, Modal, modelLabel, num, pct, Top, usd, useNames } from "@/components/ui";
+import { post } from "@/lib/api";
+import { useApi } from "@/lib/live";
+import { useStore } from "@/lib/store";
+
+type Per = { agent: string; model: string; cost: number; rd: number; wr: number; inp: number; out: number; calls: number; hitRate: number };
+type W = { spentToday: number; wouldHaveCost: number; savedToday: number; cacheHitRate: number; cacheHitRateYesterday: number | null; calls: number; dailyBudget: number; taskBudget: number;
+  tokens: { read: number; write: number; uncached: number; output: number }; allOpusCost: number; toolCacheHits: number; toolRuns: number; finishedTasks: number; costPerTask: number | null; perAgent: Per[] };
 
 export default function WalletPage() {
-  const [w, setW] = useState<any>(null);
-  const load = () => api("/api/wallet").then(setW);
-  useEffect(() => { load(); }, []);
-  useEvents((e) => { if (e.type === "model.call") load(); });
-  if (!w) return null;
-  const $ = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
+  const { data: w, reload } = useApi<W>("/api/wallet", (e) => e.type === "model.call" || e.type === "tool.finished" || e.type === "setting.changed");
+  const name = useNames();
+  const { agentMap } = useStore();
+  const [budgets, setBudgets] = useState(false);
+  const agents = Object.values((w?.perAgent ?? []).reduce<Record<string, Per & { models: string[] }>>((m, r) => {
+    const a = m[r.agent] ?? { ...r, cost: 0, rd: 0, wr: 0, inp: 0, out: 0, calls: 0, models: [] };
+    a.cost += r.cost; a.rd += r.rd; a.wr += r.wr; a.inp += r.inp; a.out += r.out; a.calls += r.calls; a.models.push(r.model); m[r.agent] = a; return m;
+  }, {})).sort((a, b) => b.cost - a.cost);
+  const worst = agents.filter((a) => a.calls >= 3).map((a) => ({ ...a, un: a.inp / Math.max(1, a.rd + a.wr + a.inp) })).sort((a, b) => b.un - a.un)[0];
+  const delta = w && w.cacheHitRateYesterday !== null ? (w.cacheHitRate - w.cacheHitRateYesterday) * 100 : null;
+  const routing = w && w.allOpusCost > 0 ? 1 - w.spentToday / w.allOpusCost : null;
+  const used = w ? w.spentToday / Math.max(0.01, w.dailyBudget) : 0;
+
   return <>
-    <div className="top"><h1>Wallet & cache</h1><span className="sub">Every model call is metered by Ledger. Prompt caching keeps repeated context cheap.</span></div>
-    <div className="page">
-      <div className="grid4">
-        <div className="card pad kpi"><span>Spent today</span><b>{$(w.spentToday)} <small className="muted" style={{ fontSize: 13 }}>/ ${w.dailyBudget}</small></b>
-          <div className="bar" style={{ marginTop: 8 }}><i style={{ width: `${Math.min(100, (w.spentToday / w.dailyBudget) * 100)}%` }} /></div></div>
-        <div className="card pad kpi"><span>Saved by caching</span><b style={{ color: "var(--ok)" }}>{$(w.savedToday)}</b><span className="sub">would have cost {$(w.wouldHaveCost)}</span></div>
-        <div className="card pad kpi"><span>Cache hit rate</span><b>{Math.round(w.cacheHitRate * 100)}%</b><span className="sub">of input tokens read from cache</span></div>
-        <div className="card pad kpi"><span>Model calls today</span><b>{w.calls}</b></div>
+    <Top title="Wallet & Cache" sub={<>So the squad doesn't burn your card · watched by <span className="tag">@Ledger</span></>}>
+      <button className="btn pri" onClick={() => setBudgets(true)}>Budgets</button>
+    </Top>
+    {w && <div className="page">
+      <div className="grid4" style={{ marginBottom: 16 }}>
+        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Spent today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{usd(w.spentToday)} <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>/ {usd(w.dailyBudget, 0)}</span></div>
+          <div className={`bar ${used > .8 ? "coral" : ""}`} style={{ marginTop: 8 }}><i style={{ width: `${Math.min(100, used * 100)}%` }} /></div></div>
+        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Saved by caching today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{usd(w.savedToday)}</div>
+          <div className="hint">would have been {usd(w.wouldHaveCost)}</div></div>
+        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Prompt-cache hit rate</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{pct(w.cacheHitRate)}</div>
+          <div className="hint">{delta === null ? `${num(w.tokens.read)} tokens read from cache` : <span className={delta >= 0 ? "ok" : "err"}>{delta >= 0 ? "▲" : "▼"} {Math.abs(Math.round(delta))} pts vs yesterday</span>}</div></div>
+        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Cost per finished task</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{usd(w.costPerTask)}</div>
+          <div className="hint">{w.finishedTasks} tasks finished today · {w.calls} model calls</div></div>
       </div>
-      <div className="card"><table className="tbl"><thead><tr><th>Agent</th><th>Model</th><th>Calls</th><th>Cache hit</th><th>Output tokens</th><th>Cost</th></tr></thead>
-        <tbody>{w.perAgent.length === 0 && <tr><td colSpan={6} className="empty">No model calls yet today.</td></tr>}
-          {w.perAgent.map((r: any) => <tr key={r.agent + r.model}><td><div className="row"><Avatar id={r.agent} size="sm" />{nameOf(r.agent)}</div></td>
-            <td className="mono">{r.model}</td><td>{r.calls}</td>
-            <td><div className="row"><div className="bar" style={{ width: 80 }}><i style={{ width: `${r.hitRate * 100}%` }} /></div>{Math.round(r.hitRate * 100)}%</div></td>
-            <td>{r.out.toLocaleString()}</td><td>{$(r.cost)}</td></tr>)}</tbody></table></div>
-      <div className="card pad sub" style={{ lineHeight: 1.6 }}>Guardrails: per-task and daily budgets pause an agent and ask you in the Inbox · the loop detector stops an agent that repeats the same tool call 3 times · Hook caches command results while files are unchanged.</div>
-    </div>
+      <div className="grid2">
+        <div className="card pad">
+          <div className="sec-t">Per-agent tokens <span className="r row" style={{ gap: 10 }}>{[["var(--acc)", "cache read"], ["#A5B4FC", "cache write"], ["#D4D4D8", "uncached"]].map(([c, l]) =>
+            <span key={l} className="row" style={{ gap: 4 }}><i style={{ width: 8, height: 8, borderRadius: 2, background: c }} />{l}</span>)}</span></div>
+          {agents.map((a) => { const t = Math.max(1, a.rd + a.wr + a.inp); return <div key={a.agent} className="row" style={{ padding: "7px 0" }}>
+            <div className="row" style={{ width: 120, gap: 8 }}><Avatar id={a.agent} size="xs" /><b style={{ fontSize: 13 }}>{name(a.agent)}</b></div>
+            <div className="tokbar" style={{ flex: 1 }}><i style={{ width: `${(a.rd / t) * 100}%` }} /><i style={{ width: `${(a.wr / t) * 100}%` }} /><i style={{ width: `${(a.inp / t) * 100}%` }} /></div>
+            <b style={{ width: 70, fontSize: 12.5 }}>{pct(a.rd / t)} hit</b><span className="muted" style={{ width: 56, textAlign: "right", fontSize: 12.5 }}>{usd(a.cost)}</span></div>; })}
+          {!agents.length && <div className="hint">No model calls today yet.</div>}
+          {worst && worst.un > .1 && <div className="row" style={{ marginTop: 12, background: "#FAFAFA", borderRadius: 8, padding: "10px 12px", alignItems: "flex-start" }}>
+            <Avatar id="ledger" size="xs" /><div style={{ flex: 1, fontSize: 12.5, lineHeight: 1.5 }}><b>Ledger:</b> {name(worst.agent)}'s input is {pct(worst.un)} uncached
+              {worst.calls < 6 ? " because its tasks are short and the cache hasn't warmed up yet." : ". Long, changing context (big tool outputs, edited prompts) breaks the cache prefix."}
+              {agentMap[worst.agent]?.model.includes("opus") ? " It also runs on Opus; Sonnet would cost about half." : ""}</div>
+            <Link className="btn sm" href={`/agents/new/?id=${worst.agent}`}>Tune</Link></div>}
+        </div>
+        <div className="card pad">
+          <div className="sec-t">How V-Pie keeps costs down</div>
+          {[["Prompt cache (provider)", "Tool list, squad header and each role are byte-identical prefixes, so repeat reads bill at ~10% of the input price.", `${pct(w.cacheHitRate)} hit`],
+            ["Tool-result cache", "Same command on the same files reuses Hook's earlier output (tests, lint, installs).", `${w.toolCacheHits}/${w.toolRuns} hits`],
+            ["Memory by search", "Agents pull memory and knowledge by keyword when they need it, not pasted into every message.", "on demand"],
+            ["Skills load lazily", "Attached skills show only a name and description until an agent calls use_skill.", "on demand"],
+            ["Model routing", "Haiku for docs, Sonnet for building, Opus only for planning.", routing === null ? "—" : `−${pct(routing)} vs all-Opus`]].map(([t, d, v], i) =>
+            <div key={t} className="lever"><span className="num">{i + 1}</span><div style={{ flex: 1 }}><b style={{ fontSize: 13 }}>{t}</b><div className="hint">{d}</div></div><span className="chip">{v}</span></div>)}
+        </div>
+      </div>
+      <div className="card pad row" style={{ marginTop: 16, flexWrap: "wrap", gap: 8 }}><b style={{ fontSize: 13.5, marginRight: 6 }}>Guardrails</b>
+        <span className="chip">Per-task cap {usd(w.taskBudget)}</span><span className="chip">Daily cap {usd(w.dailyBudget)}</span><span className="chip">Per-agent daily caps</span>
+        <span className="chip">Pause + tag you at the cap</span><span className="chip">Max steps per task</span>
+        <button className="btn sm" style={{ marginLeft: "auto" }} onClick={() => setBudgets(true)}>Edit</button></div>
+      {!!agents.length && <div className="card" style={{ marginTop: 16, overflow: "hidden" }}><table className="tbl"><thead><tr><th>Agent</th><th>Model</th><th>Calls</th><th>Input</th><th>Cache read</th><th>Cache write</th><th>Output</th><th>Cost</th></tr></thead><tbody>
+        {w.perAgent.map((r) => <tr key={r.agent + r.model}><td>{name(r.agent)}</td><td>{modelLabel(r.model)}</td><td>{r.calls}</td><td>{num(r.inp)}</td><td>{num(r.rd)}</td><td>{num(r.wr)}</td><td>{num(r.out)}</td><td>{usd(r.cost, 3)}</td></tr>)}
+      </tbody></table></div>}
+    </div>}
+    {budgets && w && <BudgetModal daily={w.dailyBudget} task={w.taskBudget} onClose={() => setBudgets(false)} onSaved={() => { setBudgets(false); reload(); }} />}
   </>;
+}
+
+function BudgetModal({ daily, task, onClose, onSaved }: { daily: number; task: number; onClose: () => void; onSaved: () => void }) {
+  const [d, setD] = useState(daily); const [t, setT] = useState(task);
+  const { toast } = useStore();
+  return <Modal title="Budgets" onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button>
+    <button className="btn pri" onClick={async () => { await post("/api/governance/budgets", { daily: d, task: t }); toast("Budgets saved"); onSaved(); }}>Save</button></>}>
+    <div className="field"><label className="lb">Daily cap for the workspace ($)</label><input className="in" type="number" min={1} step={1} value={d} onChange={(e) => setD(Number(e.target.value))} /></div>
+    <div className="field"><label className="lb">Default cap per task ($)</label><input className="in" type="number" min={0.1} step={0.1} value={t} onChange={(e) => setT(Number(e.target.value))} /></div>
+    <div className="hint">When a cap is hit, Ledger pauses the agent before its next model call and asks you in the Inbox. Per-agent caps are set on each agent.</div>
+  </Modal>;
 }

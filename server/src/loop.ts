@@ -8,8 +8,9 @@ import { createItem } from "./inbox.js";
 import { overBudget, record } from "./ledger.js";
 import { callModel } from "./model.js";
 import { executeTool, TOOLS } from "./tools.js";
+import { getInstalled } from "./skills.js";
 import { getTask, updateTask } from "./tasks.js";
-import type { Job } from "./types.js";
+import type { AgentDef, Job } from "./types.js";
 
 /** Messages delivered to an agent while its loop is running (tags from the feed). */
 const pending = new Map<string, string[]>();
@@ -47,6 +48,28 @@ Project brief:
 ${s?.brief ?? ""}`;
 }
 
+/** Role block: identity, prompt, and the skills attached to this agent (names + descriptions only;
+ *  the body loads on demand with use_skill, so attaching many skills stays cheap). */
+function identity(agent: AgentDef): string {
+  const skills = (agent.skills ?? []).map((id) => getInstalled(id)).filter(Boolean)
+    .map((s) => `- ${s!.name}: ${s!.description.slice(0, 300)}`);
+  return `Your identity: ${agent.name} (id: ${agent.id}), role: ${agent.role}.\n${agent.prompt}` +
+    (agent.tasks?.length ? `\nYou claim work like: ${agent.tasks.join(", ")}.` : "") +
+    (skills.length ? `\n\nYour skills (load one with use_skill before work it covers):\n${skills.join("\n")}` : "");
+}
+
+/** Long file bodies don't belong in the event log; the file history keeps them. */
+function trimInput(input: unknown) {
+  const o = { ...(input as Record<string, unknown>) };
+  for (const [k, v] of Object.entries(o)) if (typeof v === "string" && v.length > 600) o[k] = v.slice(0, 600) + `… (${v.length} chars)`;
+  return o;
+}
+
+/** Pause all: agents finish their current step, then wait here. */
+async function waitWhilePaused(squadId: string) {
+  while ((db.prepare("SELECT paused FROM squads WHERE id = ?").get(squadId) as any)?.paused) await new Promise((r) => setTimeout(r, 500));
+}
+
 const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
 
 export async function runJob(job: Job): Promise<void> {
@@ -61,16 +84,17 @@ export async function runJob(job: Job): Promise<void> {
   try {
     for (let step = 0; step < config.maxIterations; step++) {
       // Ledger: check budgets before every call.
-      const over = overBudget(job.taskId, agent.budgetTaskUsd);
+      await waitWhilePaused(job.squadId);
+      const over = overBudget(job.taskId, agent.budgetTaskUsd, agent);
       if (over) {
         emit(job.squadId, "post", "ledger", { text: `Paused @${agent.name}: ${over}. @You approve to continue.`, mentions: ["you", agent.id] });
-        const { wait } = createItem(job.squadId, "budget", "ledger", `${agent.name} hit a budget`, { reason: over, taskId: job.taskId }, "medium");
+        const { wait } = createItem(job.squadId, "budget", "ledger", `${agent.name} hit a budget`, { reason: over, taskId: job.taskId, agentId: agent.id }, "medium");
         const r = await wait;
         if (r.decision !== "approved") { emit(job.squadId, "agent.stopped", agent.id, { reason: over }); break; }
         agent.budgetTaskUsd *= 2; // one-time raise for this job
       }
 
-      const mcp = mcpServersForRequest();
+      const mcp = mcpServersForRequest(agent.id);
       const betas = [
         ...(FALLBACK_MODELS.has(agent.model) ? ["server-side-fallback-2026-07-01"] : []),
         ...(mcp.length ? ["mcp-client-2025-11-20"] : []),
@@ -86,7 +110,7 @@ export async function runJob(job: Job): Promise<void> {
         cache_control: { type: "ephemeral" },
         system: [
           { type: "text", text: squadHeader(job.squadId), cache_control: { type: "ephemeral" } },
-          { type: "text", text: `Your identity: ${agent.name} (id: ${agent.id}), role: ${agent.role}.\n${agent.prompt}`, cache_control: { type: "ephemeral" } },
+          { type: "text", text: identity(agent), cache_control: { type: "ephemeral" } },
         ],
         tools: [...TOOLS, ...mcp.map((s) => ({ type: "mcp_toolset" as const, mcp_server_name: s.name }))],
         ...(mcp.length ? { mcp_servers: mcp } : {}),
@@ -94,9 +118,12 @@ export async function runJob(job: Job): Promise<void> {
       } as Anthropic.Beta.MessageCreateParamsNonStreaming;
 
       emit(job.squadId, "agent.thinking", agent.id, { step, taskId: job.taskId });
+      const t0 = Date.now();
       const res = await callModel(params, { job, step });
       const { cost } = record(job.squadId, job.taskId, agent.id, agent.model, res.usage);
-      emit(job.squadId, "model.call", agent.id, { model: agent.model, cost, usage: res.usage, stop: res.stop_reason, taskId: job.taskId });
+      const said = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join(" ").slice(0, 200);
+      emit(job.squadId, "model.call", agent.id, { model: agent.model, cost, usage: res.usage, stop: res.stop_reason, taskId: job.taskId, step, ms: Date.now() - t0, said });
+      for (const b of res.content as any[]) if (b.type === "mcp_tool_use") emit(job.squadId, "mcp.call", agent.id, { server: b.server_name, tool: b.name, taskId: job.taskId });
 
       if (res.stop_reason === "refusal") {
         emit(job.squadId, "post", agent.id, { text: "I can't help with this part. @Atlas please reassign.", mentions: ["atlas"] });
@@ -108,8 +135,8 @@ export async function runJob(job: Job): Promise<void> {
 
       const calls = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
       if (res.stop_reason !== "tool_use" || !calls.length) {
-        const said = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
-        if (said && job.kind !== "plan") emit(job.squadId, "agent.note", agent.id, { text: said });
+        const note = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
+        if (note && job.kind !== "plan") emit(job.squadId, "agent.note", agent.id, { text: note });
         break;
       }
 
@@ -127,13 +154,16 @@ export async function runJob(job: Job): Promise<void> {
           stop = true;
           continue;
         }
-        emit(job.squadId, "tool.call", agent.id, { name: c.name, input: c.input, taskId: job.taskId });
+        emit(job.squadId, "tool.call", agent.id, { name: c.name, input: trimInput(c.input), taskId: job.taskId, step });
+        const t1 = Date.now();
         try {
           const out = await executeTool(job, c.name, c.input);
           results.push({ type: "tool_result", tool_use_id: c.id, content: out.content, ...(out.isError ? { is_error: true } : {}) });
+          emit(job.squadId, "tool.result", agent.id, { name: c.name, ms: Date.now() - t1, error: !!out.isError, output: out.content.slice(0, 400), taskId: job.taskId, step });
           if (out.stop) stop = true;
         } catch (e) {
           results.push({ type: "tool_result", tool_use_id: c.id, content: `Error: ${(e as Error).message}`, is_error: true });
+          emit(job.squadId, "tool.result", agent.id, { name: c.name, ms: Date.now() - t1, error: true, output: (e as Error).message, taskId: job.taskId, step });
         }
       }
       const inbox = pending.get(k) ?? [];
