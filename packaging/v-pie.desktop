@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=V-Pie
+Comment=Agent squads that build together
+Exec=v-pie
+Icon=v-pie
+Terminal=false
+Categories=Development;
+Keywords=ai;agents;mcp;

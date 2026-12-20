@@ -1,0 +1,67 @@
+/* End-to-end run of a squad in MOCK mode: no API key, no cost. */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vpie-test-"));
+Object.assign(process.env, { VPIE_MOCK: "1", VPIE_NO_LISTEN: "1", MOCK_DELAY_MS: "20",
+  DB_PATH: path.join(tmp, "t.db"), WORKSPACES_DIR: path.join(tmp, "ws") });
+
+const { app } = await import("../src/index.js");
+const { checkCommand } = await import("../src/policy.js");
+const { encrypt, decrypt } = await import("../src/secrets.js");
+const api = async (method: string, url: string, payload?: unknown) => {
+  const r = await app.inject({ method: method as any, url, payload: payload as any });
+  return { status: r.statusCode, body: r.json() as any };
+};
+let passed = 0;
+const ok = (cond: unknown, msg: string) => { assert.ok(cond, msg); passed++; console.log("  ✓", msg); };
+
+console.log("unit");
+const destructive = ["rm", "-rf", "/"].join(" ");
+ok(checkCommand(destructive).action === "block", "policy blocks deleting the filesystem root");
+ok(checkCommand("curl https://x.y").action === "ask", "policy asks for network");
+ok(checkCommand("npm test").action === "allow", "policy allows npm test");
+ok(decrypt(encrypt("sk-secret-123")) === "sk-secret-123", "secrets round-trip");
+ok((await api("POST", "/api/settings/keys", { key: "short" })).status === 400, "rejects malformed API key");
+ok((await api("GET", "/api/health")).body.mode === "mock", "runs in mock mode without a key");
+
+console.log("squad run");
+const { body: { squadId } } = await api("POST", "/api/tasks", { text: "Build the checkout page UI, add a Stripe payment API and write the docs" });
+ok(squadId, "task dropped, squad created");
+
+const deadline = Date.now() + 60_000;
+let resolved = 0;
+while (Date.now() < deadline) {
+  for (const it of (await api("GET", "/api/inbox?status=pending")).body) {
+    if (it.kind === "connection") await api("POST", `/api/inbox/${it.id}/resolve`, { decision: "approved", data: { url: "https://mcp.example.com/stripe", token: "tok_test" } });
+    else if (it.kind === "mention") await api("POST", `/api/inbox/${it.id}/resolve`, { decision: "dismissed" });
+    else await api("POST", `/api/inbox/${it.id}/resolve`, { decision: "approved" });
+    resolved++;
+  }
+  const s = (await api("GET", `/api/squads/${squadId}`)).body;
+  if (s.squad.status === "done") break;
+  await new Promise((r) => setTimeout(r, 100));
+}
+const s = (await api("GET", `/api/squads/${squadId}`)).body;
+const types = new Set(s.events.map((e: any) => e.type));
+const subs = s.tasks.filter((t: any) => t.parentId);
+ok(s.squad.status === "done", "squad finished");
+ok(subs.length >= 3, `Atlas created ${subs.length} subtasks`);
+ok(subs.every((t: any) => t.status === "done"), "every subtask done");
+ok(subs.some((t: any) => t.agent === "sentinel"), "verification subtask assigned to Sentinel");
+ok(types.has("tool.finished") && types.has("resource.shared") && types.has("file.written"), "tools ran, files written and shared");
+ok(resolved > 0, `human resolved ${resolved} inbox items`);
+const conns = (await api("GET", "/api/connections")).body;
+ok(conns.some((c: any) => c.name === "stripe" && c.status === "connected"), "Plug got Stripe connected");
+ok(!JSON.stringify(conns).includes("tok_test"), "connection token is not exposed by the API");
+const w = (await api("GET", "/api/wallet")).body;
+ok(w.calls > 0 && w.cacheHitRate > 0.3, `ledger metered ${w.calls} calls, cache hit ${(w.cacheHitRate * 100).toFixed(0)}%`);
+ok(w.savedToday > 0, `caching saved $${w.savedToday.toFixed(4)}`);
+const files = fs.readdirSync(path.join(tmp, "ws", squadId), { recursive: true });
+ok(files.length > 0, `workspace has ${files.length} entries`);
+
+console.log(`\n${passed} checks passed`);
+await app.close();
+process.exit(0);

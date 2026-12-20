@@ -1,0 +1,10 @@
+[Unit]
+Description=V-Pie agent squads
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/v-pie serve
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
