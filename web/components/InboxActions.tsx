@@ -30,10 +30,10 @@ export function InboxActions({ item, onDone, full }: { item: InboxItem; onDone?:
     {item.status === "approved" ? "✓ Approved" : item.status === "answered" ? `✓ Answered: ${item.response ?? ""}` : item.status === "denied" ? `Denied${item.response ? `: ${item.response}` : ""}` : "Dismissed"}</div>;
 
   if (item.kind === "skill") return <div className="col" style={{ gap: 8, marginTop: 10 }}>
-    {(d.suggestions ?? []).map((sg: any) => <div key={sg.skillId + sg.agent} className="row" style={{ gap: 10, padding: "9px 11px", border: "1px solid var(--line)", borderRadius: 9, background: "#fff", flexWrap: "nowrap" }}>
+    {(d.suggestions ?? []).map((sg: any) => <div key={sg.skillId + sg.agent} className="row" style={{ gap: 10, padding: "9px 11px", border: "1px solid var(--line)", borderRadius: 9, background: "var(--card)", flexWrap: "nowrap" }}>
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}><b style={{ fontSize: 13 }}>{sg.name.replace(/^.*:/, "")}</b>{sg.official && <span className="chip c-acc">Anthropic</span>}
-          <span className="muted mono" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sg.repo}</span></div>
+        <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{sg.name.replace(/^.*:/, "")}</b>{sg.official && <span className="chip c-acc">Anthropic</span>}
+          <span className="muted mono" style={{ fontSize: "calc(11px * var(--fs, 1))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sg.repo}</span></div>
         <div className="hint" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>For {name(sg.agent)} · “{sg.taskTitle}” · {sg.description}</div>
       </div>
       <a className="btn sm pri" href={`/skills/?open=${encodeURIComponent(sg.skillId)}&for=${sg.agent}`}>Review & install for {name(sg.agent)}</a>
@@ -46,7 +46,7 @@ export function InboxActions({ item, onDone, full }: { item: InboxItem; onDone?:
     <div className="head">
       <ServiceTile name={d.service ?? "?"} />
       <div style={{ flex: 1, minWidth: 0 }}><b style={{ textTransform: "capitalize" }}>{d.service} MCP</b>
-        <div className="muted" style={{ fontSize: 12 }}>For @{name(d.requestedBy)} · {d.capability}</div></div>
+        <div className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>For @{name(d.requestedBy)} · {d.capability}</div></div>
     </div>
     <PlugSuggest service={d.service ?? ""} onConnected={(u) => go("approved", undefined, { url: u })} />
     <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>

@@ -45,11 +45,11 @@ export default function ConnectionsPage() {
       <div className="col">
         <div className="sec-t" style={{ marginBottom: 0 }}>Requests from your agents {!!requests.length && <span className="badge hot" style={{ marginLeft: 0 }}>{requests.length}</span>}</div>
         {requests.map((r, i) => <div key={r.id} className="card pad" style={i === 0 ? { borderColor: "#FDBA74", boxShadow: "0 0 0 3px var(--coral-s)" } : undefined}>
-          <div className="row"><Avatar id="plug" size="sm" /><b>Plug</b><span className="muted" style={{ fontSize: 12 }}>asked {since(r.ts)} · for {r.squadTitle}</span>
+          <div className="row"><Avatar id="plug" size="sm" /><b>Plug</b><span className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>asked {since(r.ts)} · for {r.squadTitle}</span>
             <span className="chip c-coral" style={{ marginLeft: "auto" }}>blocking {name(r.detail?.requestedBy ?? r.agent)}</span></div>
-          <div className="row" style={{ margin: "12px 0" }}><ServiceTile name={r.detail?.service ?? "service"} /><div><b style={{ fontSize: 15 }}>Connect {pretty(r.detail?.service ?? "")}</b>
+          <div className="row" style={{ margin: "12px 0" }}><ServiceTile name={r.detail?.service ?? "service"} /><div><b style={{ fontSize: "calc(15px * var(--fs, 1))" }}>Connect {pretty(r.detail?.service ?? "")}</b>
             <div className="hint">Remote MCP server · token stays in V-Pie</div></div></div>
-          <div style={{ background: "#FAFAFA", borderRadius: 8, padding: "10px 12px", fontSize: 12.5, lineHeight: 1.6, marginBottom: 12 }}>
+          <div style={{ background: "var(--bg)", borderRadius: 8, padding: "10px 12px", fontSize: "calc(12.5px * var(--fs, 1))", lineHeight: 1.6, marginBottom: 12 }}>
             <b>Why:</b> <Rich text={`@${name(r.detail?.requestedBy ?? r.agent)} needs it: ${r.detail?.reason ?? r.title}`} /><br /><b>Capability:</b> {r.detail?.capability ?? "—"}</div>
           <InboxActions item={r} onDone={reload} full />
         </div>)}
@@ -65,7 +65,7 @@ export default function ConnectionsPage() {
       <div className="col">
         <div className="sec-t" style={{ marginBottom: 0 }}>Who can use what</div>
         <div className="card pad">{connected.length ? <>
-          <table className="tbl"><thead><tr><th style={{ background: "#fff" }} />{connected.map((c) => <th key={c.name} style={{ background: "#fff", textAlign: "center" }}>{pretty(c.name)}</th>)}</tr></thead><tbody>
+          <table className="tbl"><thead><tr><th style={{ background: "var(--card)" }} />{connected.map((c) => <th key={c.name} style={{ background: "var(--card)", textAlign: "center" }}>{pretty(c.name)}</th>)}</tr></thead><tbody>
             {llm.map((a) => <tr key={a.id}><td><div className="row" style={{ gap: 7 }}><Avatar id={a.id} size="xs" /><b>{a.name}</b></div></td>
               {connected.map((c) => { const on = !c.access || c.access.includes(a.id); return <td key={c.name} style={{ textAlign: "center" }}>
                 <button className={`chip ${on ? "c-acc" : "c-out"}`} style={{ cursor: "pointer" }} onClick={() => toggle(c, a.id)}>{on ? "allowed" : "—"}</button></td>; })}</tr>)}
@@ -75,7 +75,7 @@ export default function ConnectionsPage() {
         <div className="sec-t" style={{ marginBottom: 0 }}>{q ? "From the catalog" : "Plug suggests"}<button className="link r" onClick={() => setTab("browse")}>Browse all connectors →</button></div>
         <div className="grid2" style={{ gap: 10 }}>{suggest.map((c) => <button key={c.name} className="card pad row" style={{ textAlign: "left" }} onClick={() => setAdding(c.name)}>
           <ServiceTile name={c.name} /><div><b>{c.title}</b><div className="hint">{c.use}</div></div></button>)}</div>
-        <div className="card pad" style={{ background: "#FAFAFA", fontSize: 12.5, lineHeight: 1.55 }}><b>Secrets never reach the model.</b> Tokens are stored by V-Pie and attached to the MCP request at the tool-call boundary, so agents see the tool, never the key.</div>
+        <div className="card pad" style={{ background: "var(--bg)", fontSize: "calc(12.5px * var(--fs, 1))", lineHeight: 1.55 }}><b>Secrets never reach the model.</b> Tokens are stored by V-Pie and attached to the MCP request at the tool-call boundary, so agents see the tool, never the key.</div>
       </div>
     </div></div>}
     {adding !== null && <AddServer preset={adding} onClose={() => setAdding(null)} onDone={() => { setAdding(null); reload(); toast("Connected"); }} />}

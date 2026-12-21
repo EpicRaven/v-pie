@@ -62,6 +62,10 @@ app.post<{ Body: { squadId: string; text: string } }>("/api/posts", async (req, 
   const { squadId, text } = req.body ?? ({} as any);
   if (!squadId || !text?.trim()) return reply.code(400).send({ error: "squadId and text are required" });
   const mentions = parseMentions(text);
+  // Tagging an agent in a stopped squad wakes it again.
+  if (mentions.some((m) => m !== "you") && (db.prepare("SELECT status FROM squads WHERE id = ?").get(squadId) as any)?.status === "stopped") {
+    db.prepare("UPDATE squads SET status = 'running' WHERE id = ?").run(squadId); emit(squadId, "squad.restarted", "you", { by: "mention" });
+  }
   const ev = emit(squadId, "post", "you", { text, mentions });
   // Tagged agents with a persona that uses emojis acknowledge right away (no model call).
   for (const m of mentions) { const p = getPersona(m); if (p && p.emoji !== "off" && ev?.id) emit(squadId, "reaction", m, { to: ev.id, emoji: p.signature || "👀" }); }

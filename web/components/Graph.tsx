@@ -6,7 +6,7 @@ import { Portrait } from "@/lib/pfp";
 import { useStore } from "@/lib/store";
 import { colorOf, useNames, useTraits } from "./ui";
 
-export type AgentState = "working" | "waiting" | "done" | "idle" | "failed";
+export type AgentState = "working" | "waiting" | "done" | "idle" | "failed" | "stopped";
 export interface Lane { id: string; state: AgentState; progress: number; tasks: Task[]; activity: string; lastTs: number }
 
 const SYSTEM = ["hook", "plug", "ledger", "scout", "recall"];
@@ -42,6 +42,9 @@ export function useLanes(tasks: Task[], events: VEvent[], now = Date.now()): Lan
         default: return "";
       }
     };
+    // Stopped by you (and not restarted since): anything unfinished shows as stopped.
+    let stopped = false;
+    for (const e of events) { if (e.type === "squad.stopped") stopped = true; if (e.type === "squad.restarted") stopped = false; }
     return [...ids].map((id): Lane => {
       const mine = id === "atlas" ? (root ? [root] : []) : subs.filter((t) => t.agent === id);
       const busy = (running.get(id) ?? 0) > 0;
@@ -53,9 +56,11 @@ export function useLanes(tasks: Task[], events: VEvent[], now = Date.now()): Lan
       else if (busy || mine.some((t) => t.status === "in_progress")) state = "working";
       else if (mine.length && mine.every((t) => t.status === "done")) state = "done";
       else if (mine.some((t) => t.status === "failed")) state = "failed";
+      if (stopped && state !== "done" && state !== "idle") state = "stopped";
+      if (stopped && id === "atlas") state = "stopped";
       const progress = id === "atlas" ? (root?.progress ?? 0) : mine.length ? mine.reduce((s, t) => s + t.progress, 0) / mine.length : state === "done" ? 100 : 0;
       const l = last.get(id);
-      const activity = state === "waiting" ? (id === "plug" ? "waiting on you · connection" : "waiting on you") : describe(l) || (mine[0]?.title ?? (SYSTEM.includes(id) ? "standing by" : ""));
+      const activity = state === "stopped" ? "stopped by you" : state === "waiting" ? (id === "plug" ? "waiting on you · connection" : "waiting on you") : describe(l) || (mine[0]?.title ?? (SYSTEM.includes(id) ? "standing by" : ""));
       return { id, state, progress, tasks: mine, activity, lastTs: l?.ts ?? 0 };
     }).sort((a, b) => (a.id === "atlas" ? -1 : b.id === "atlas" ? 1 : (SYSTEM.includes(a.id) ? 1 : 0) - (SYSTEM.includes(b.id) ? 1 : 0)));
   }, [tasks, events, now]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -74,7 +79,7 @@ export function useHandoffs(events: VEvent[], windowMs = 90_000) {
   }, [events, windowMs]);
 }
 
-const STROKE: Record<AgentState, string> = { working: "#4F46E5", waiting: "#C2410C", done: "#16A34A", idle: "#A1A1AA", failed: "#DC2626" };
+const STROKE: Record<AgentState, string> = { working: "#4F46E5", waiting: "#C2410C", done: "#16A34A", idle: "#A1A1AA", failed: "#DC2626", stopped: "#71717A" };
 
 export interface Pos { x: number; y: number }
 export function layout(lanes: Lane[], kind: "ring" | "tree", W: number, H: number): Record<string, Pos> {
@@ -145,8 +150,8 @@ export function Graph({ lanes, handoffs = [], kind = "ring", width = 420, height
         <title>{`${name(l.id)} · ${l.state}${l.activity ? ` · ${l.activity}` : ""}\nClick for activity and options`}</title>
         {(l.state === "working" || l.state === "waiting") && <circle cx={p.x} cy={p.y} r={r + 9} fill={c} className="halo" />}
         {working && <circle cx={p.x} cy={p.y} r={r + 5} fill="none" stroke={c} strokeWidth={2} strokeDasharray="10 7" strokeLinecap="round" className="orbit" />}
-        <circle cx={p.x} cy={p.y} r={r} fill={atlas && !t ? colorOf("atlas") : "#fff"} stroke={l.state === "idle" ? "#D4D4D8" : c} strokeWidth={atlas ? 2.5 : 2} className="gnode-ring" />
-        {t ? <foreignObject x={p.x - r + 2} y={p.y - r + 2} width={2 * r - 4} height={2 * r - 4} className={l.state === "idle" || l.state === "failed" ? "gnode-dim" : ""}>
+        <circle cx={p.x} cy={p.y} r={r} style={{ fill: atlas && !t ? colorOf("atlas") : "var(--card)" }} stroke={l.state === "idle" ? "var(--line)" : c} strokeWidth={atlas ? 2.5 : 2} className="gnode-ring" />
+        {t ? <foreignObject x={p.x - r + 2} y={p.y - r + 2} width={2 * r - 4} height={2 * r - 4} className={l.state === "idle" || l.state === "failed" || l.state === "stopped" ? "gnode-dim" : ""}>
             <div className="gnode-pfp"><Portrait traits={t} initial={name(l.id).charAt(0)} /></div></foreignObject>
           : <text x={p.x} y={p.y + (atlas ? 6.5 : 5)} textAnchor="middle" fontSize={atlas ? 18 : 14} fontWeight={650} fill={atlas ? "#fff" : l.state === "idle" ? "#A1A1AA" : colorOf(l.id)}
           fontFamily="var(--font)">{name(l.id).charAt(0)}</text>}
@@ -154,9 +159,11 @@ export function Graph({ lanes, handoffs = [], kind = "ring", width = 420, height
         {l.state === "done" && !atlas && <circle key={`burst-${l.id}`} cx={p.x} cy={p.y} r={r} fill="none" stroke="#16A34A" strokeWidth={2} className="burst" />}
         {l.state === "done" && !atlas && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7} fill="#16A34A" /><path d="M-3 0 -1 2 3 -2" stroke="#fff" strokeWidth={1.8} fill="none" className="tick" /></g></g>}
         {l.state === "failed" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop shake"><circle r={7.5} fill="#DC2626" /><text y={3.6} textAnchor="middle" fontSize={11} fontWeight={800} fill="#fff">!</text></g></g>}
+        {l.state === "stopped" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7.5} fill="#52525B" /><rect x={-2.6} y={-2.6} width={5.2} height={5.2} rx={1} fill="#fff" /></g></g>}
+        {l.state === "stopped" && <circle cx={p.x} cy={p.y} r={r + 4} fill="none" stroke="#71717A" strokeWidth={2} className="powerdown" />}
         {l.state === "waiting" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7.5} fill="#EA580C" /><text y={3.6} textAnchor="middle" fontSize={10} fontWeight={800} fill="#fff">?</text></g></g>}
-        {feel && <g transform={`translate(${p.x - r * .78},${p.y - r * .78})`}><g className="pop"><circle r={11.5} fill="#fff" stroke="#E4E4E7" /><text y={4.8} textAnchor="middle" fontSize={13.5}>{feel}</text></g></g>}
-        <text x={p.x} y={p.y + r + (working || l.state === "waiting" ? 24 : 17)} textAnchor="middle" fontSize={12} fontWeight={600} fill="#18181B" fontFamily="var(--font)" className="gnode-label">{name(l.id)}</text>
+        {feel && <g transform={`translate(${p.x - r * .78},${p.y - r * .78})`}><g className="pop"><circle r={11.5} style={{ fill: "var(--card)", stroke: "var(--line)" }} /><text y={4.8} textAnchor="middle" fontSize={13.5}>{feel}</text></g></g>}
+        <text x={p.x} y={p.y + r + (working || l.state === "waiting" ? 24 : 17)} textAnchor="middle" fontSize={12} fontWeight={600} style={{ fill: "var(--ink)" }} fontFamily="var(--font)" className="gnode-label">{name(l.id)}</text>
       </g>;
     })}
   </svg>;

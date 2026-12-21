@@ -75,13 +75,13 @@ export default function CreateAgent() {
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginBottom: 20 }}>
           {STEPS.map((s, i) => <button key={s} onClick={() => (i === 0 || ok[0]) && setStep(i)} style={{ textAlign: "left" }}>
             <div style={{ height: 4, borderRadius: 99, background: i <= step ? "var(--acc)" : "var(--line2)" }} />
-            <div style={{ fontSize: 11.5, fontWeight: 600, marginTop: 6, color: i === step ? "var(--ink)" : "var(--ink3)" }}>{i + 1}. {s}</div></button>)}
+            <div style={{ fontSize: "calc(11.5px * var(--fs, 1))", fontWeight: 600, marginTop: 6, color: i === step ? "var(--ink)" : "var(--ink3)" }}>{i + 1}. {s}</div></button>)}
         </div>
         {step === 0 && <>
           <div className="grid2" style={{ gap: 14 }}>
             <div className="field"><label className="lb">Name & handle</label>
               <div style={{ position: "relative" }}><input className="in" value={f.name} disabled={!!editId && orig?.builtin} onChange={(e) => set("name", e.target.value)} placeholder="Muse" />
-                {handle && <span className="muted" style={{ position: "absolute", right: 11, top: 8, fontSize: 13 }}>@{handle}</span>}</div></div>
+                {handle && <span className="muted" style={{ position: "absolute", right: 11, top: 8, fontSize: "calc(13px * var(--fs, 1))" }}>@{handle}</span>}</div></div>
             <div className="field"><label className="lb">Role</label><input className="in" value={f.role} onChange={(e) => set("role", e.target.value)} placeholder="Brand & Copywriter" /></div>
           </div>
           <div className="field"><label className="lb">What is this agent for? <span className="muted">(plain English, becomes its cached system prompt)</span></label>
@@ -100,10 +100,10 @@ export default function CreateAgent() {
           <div className="field"><label className="lb">Skills <span className="muted">· loaded on demand, so unused skills cost nothing</span></label>
             {skills.length ? <div className="col" style={{ gap: 6 }}>{skills.map((s) => <label key={s.id} className="row" style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 11px", cursor: "pointer", alignItems: "flex-start" }}>
               <input type="checkbox" checked={f.skills.includes(s.id)} onChange={() => flip("skills", s.id)} style={{ marginTop: 3 }} />
-              <div style={{ minWidth: 0 }}><b style={{ fontSize: 13 }}>{s.name}</b> <span className="muted mono" style={{ fontSize: 11 }}>{s.id.split("/").slice(0, 2).join("/")}</span>
+              <div style={{ minWidth: 0 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{s.name}</b> <span className="muted mono" style={{ fontSize: "calc(11px * var(--fs, 1))" }}>{s.id.split("/").slice(0, 2).join("/")}</span>
                 <div className="hint">{s.description?.slice(0, 160)}</div></div></label>)}</div>
               : <div className="hint">No skills installed yet. <Link className="tag" href="/skills/">Browse 16k+ skills →</Link></div>}
-            {!!skills.length && <Link className="tag" style={{ fontSize: 12.5, display: "inline-block", marginTop: 8 }} href="/skills/">Browse more skills →</Link>}</div>
+            {!!skills.length && <Link className="tag" style={{ fontSize: "calc(12.5px * var(--fs, 1))", display: "inline-block", marginTop: 8 }} href="/skills/">Browse more skills →</Link>}</div>
         </>}
         {step === 2 && <>
           <div className="grid2" style={{ gap: 18 }}>
@@ -112,35 +112,35 @@ export default function CreateAgent() {
               <label className="lb" style={{ marginTop: 12 }}>Effort</label>
               <div className="picks">{["low", "medium", "high"].map((e) => <button key={e} className={`pick ${f.effort === e ? "on" : ""}`} onClick={() => set("effort", e)}>{e}</button>)}</div></div>
             <div className="field"><label className="lb">Budget</label>
-              <div className="row"><span className="muted" style={{ width: 70, fontSize: 12.5 }}>Per task $</span><input className="in" type="number" min={0.05} step={0.05} value={f.budgetTaskUsd} onChange={(e) => set("budgetTaskUsd", Number(e.target.value))} /></div>
-              <div className="row" style={{ marginTop: 8 }}><span className="muted" style={{ width: 70, fontSize: 12.5 }}>Per day $</span><input className="in" type="number" min={0} step={1} value={f.dailyBudgetUsd} onChange={(e) => set("dailyBudgetUsd", Number(e.target.value))} /></div>
+              <div className="row"><span className="muted" style={{ width: 70, fontSize: "calc(12.5px * var(--fs, 1))" }}>Per task $</span><input className="in" type="number" min={0.05} step={0.05} value={f.budgetTaskUsd} onChange={(e) => set("budgetTaskUsd", Number(e.target.value))} /></div>
+              <div className="row" style={{ marginTop: 8 }}><span className="muted" style={{ width: 70, fontSize: "calc(12.5px * var(--fs, 1))" }}>Per day $</span><input className="in" type="number" min={0} step={1} value={f.dailyBudgetUsd} onChange={(e) => set("dailyBudgetUsd", Number(e.target.value))} /></div>
               <div className="hint" style={{ marginTop: 6 }}>Ledger pauses it and tags you when it hits a cap.</div></div>
             <div className="field"><label className="lb">Autonomy</label>
               <div className="picks">{AUTONOMY.map(([k, l]) => <button key={k} className={`pick ${f.autonomy === k ? "on" : ""}`} onClick={() => set("autonomy", k)}>{l}</button>)}</div>
               <div className="hint" style={{ marginTop: 6 }}>{f.autonomy === "strict" ? "Every write and command goes to your Inbox." : f.autonomy === "auto" ? "Runs anything Governance allows, including unknown commands. Hard blocks still apply." : "Follows your Governance rules: safe actions run, risky ones ask."}</div></div>
             <div className="field"><label className="lb">Version</label>
-              <div className="in" style={{ background: "#FAFAFA" }}>{editId ? `v${orig?.version ?? 1} live${behaviourChanged ? ` · saving creates v${(orig?.version ?? 1) + 1}` : " · no behaviour changes yet"}` : "v1 · changes create v2 · roll back anytime"}</div></div>
+              <div className="in" style={{ background: "var(--bg)" }}>{editId ? `v${orig?.version ?? 1} live${behaviourChanged ? ` · saving creates v${(orig?.version ?? 1) + 1}` : " · no behaviour changes yet"}` : "v1 · changes create v2 · roll back anytime"}</div></div>
           </div>
         </>}
         {err && <div className="err-box" style={{ marginTop: 10 }}>{err}</div>}
       </div>
 
       <div className="col">
-        <div className="sec-t muted" style={{ fontSize: 11.5, letterSpacing: .6, marginBottom: 0 }}>LIVE PREVIEW</div>
+        <div className="sec-t muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))", letterSpacing: .6, marginBottom: 0 }}>LIVE PREVIEW</div>
         <div className="card profile" style={{ overflow: "hidden" }}><div className="cover" />
           <div style={{ padding: "0 16px 16px", marginTop: -36 }}>
-            <div className="av lg" style={{ background: f.name ? colorOf(handle) : "#A1A1AA", width: 64, height: 64, fontSize: 24 }}>{(f.name || "?").charAt(0).toUpperCase()}</div>
-            <div className="row" style={{ marginTop: 8 }}><b style={{ fontSize: 18 }}>{f.name || "New agent"}</b>{f.role && <span className="chip">{f.role}</span>}</div>
-            <div className="muted" style={{ fontSize: 12.5 }}>@{handle || "handle"} · joins {squad?.title ?? "your squads"}</div>
+            <div className="av lg" style={{ background: f.name ? colorOf(handle) : "#A1A1AA", width: 64, height: 64, fontSize: "calc(24px * var(--fs, 1))" }}>{(f.name || "?").charAt(0).toUpperCase()}</div>
+            <div className="row" style={{ marginTop: 8 }}><b style={{ fontSize: "calc(18px * var(--fs, 1))" }}>{f.name || "New agent"}</b>{f.role && <span className="chip">{f.role}</span>}</div>
+            <div className="muted" style={{ fontSize: "calc(12.5px * var(--fs, 1))" }}>@{handle || "handle"} · joins {squad?.title ?? "your squads"}</div>
             <div className="picks" style={{ marginTop: 10 }}><span className="chip">{modelLabel(f.model)}</span><span className="chip">{f.tools.length} tools</span>
               {!!f.skills.length && <span className="chip c-acc">{f.skills.length} skills</span>}<span className="chip">{usd(f.budgetTaskUsd)}/task</span></div>
           </div></div>
-        <div className="sec-t muted" style={{ fontSize: 11.5, letterSpacing: .6, marginBottom: 0 }}>HOW IT WILL POST</div>
+        <div className="sec-t muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))", letterSpacing: .6, marginBottom: 0 }}>HOW IT WILL POST</div>
         <div className="card pad"><div className="row" style={{ alignItems: "flex-start" }}>
           <div className="av sm" style={{ background: f.name ? colorOf(handle) : "#A1A1AA" }}>{(f.name || "?").charAt(0).toUpperCase()}</div>
-          <div style={{ fontSize: 13, lineHeight: 1.55 }}><b>{f.name || "New agent"}</b> <span className="muted" style={{ fontSize: 11.5 }}>· preview</span><div><Rich text={sample} /></div></div></div></div>
-        <div className="card pad" style={{ background: "#FAFAFA" }}><b style={{ fontSize: 13 }}>Cost note from Ledger</b>
-          <div className="ink2" style={{ fontSize: 12.5, marginTop: 4, lineHeight: 1.5 }}>{f.name || "This agent"}'s prompt is about {(promptTokens / 1000).toFixed(1)}k tokens and shared by every turn, so it will be cached. Expect roughly 70% cheaper input after the first call.
+          <div style={{ fontSize: "calc(13px * var(--fs, 1))", lineHeight: 1.55 }}><b>{f.name || "New agent"}</b> <span className="muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))" }}>· preview</span><div><Rich text={sample} /></div></div></div></div>
+        <div className="card pad" style={{ background: "var(--bg)" }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>Cost note from Ledger</b>
+          <div className="ink2" style={{ fontSize: "calc(12.5px * var(--fs, 1))", marginTop: 4, lineHeight: 1.5 }}>{f.name || "This agent"}'s prompt is about {(promptTokens / 1000).toFixed(1)}k tokens and shared by every turn, so it will be cached. Expect roughly 70% cheaper input after the first call.
             {f.model.includes("opus") && " Opus costs about 2× Sonnet; Atlas already plans on Opus, so most builders don't need it."}</div></div>
       </div>
     </div></div>

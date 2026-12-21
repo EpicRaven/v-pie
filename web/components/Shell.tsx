@@ -45,7 +45,7 @@ function SquadSwitcher() {
       {squads.map((s) => <button key={s.id} className="wsw-row" onClick={() => { setSquadId(s.id); setOpen(false); }}>
         <span className="d" style={{ width: 7, height: 7, borderRadius: 2, flex: "none", background: s.status === "done" ? "#16A34A" : "var(--acc)" }} />
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: s.id === squad?.id ? 650 : 500 }}>{s.title}</span>
-        {s.pending ? <span className="badge hot">{s.pending}</span> : <span className="muted" style={{ fontSize: 11 }}>{s.status === "done" ? "done" : s.origin?.startsWith("automation") ? "auto" : ""}</span>}
+        {s.pending ? <span className="badge hot">{s.pending}</span> : <span className="muted" style={{ fontSize: "calc(11px * var(--fs, 1))" }}>{s.status === "done" ? "done" : s.origin?.startsWith("automation") ? "auto" : ""}</span>}
         <span className="wsw-del" role="button" tabIndex={0} title="Delete this task" aria-label={`Delete ${s.title}`}
           onClick={(e) => { e.stopPropagation(); deleteSquad(s); }} onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); deleteSquad(s); } }}><Icon name="trash" size={13} /></span>
       </button>)}
@@ -75,7 +75,7 @@ function Rail() {
     <div style={{ height: 14, flex: "none" }} />
     <Link href="/profile/" className={`me ${path.startsWith("/profile") ? "on" : ""}`} title="Edit your profile, portraits and theme">
       <Avatar id="you" size="sm" />
-      <div style={{ fontWeight: 600, fontSize: 13, minWidth: 0, flex: 1 }}><span className="me-name">{look.profile.name || "You"}</span>
+      <div style={{ fontWeight: 600, fontSize: "calc(13px * var(--fs, 1))", minWidth: 0, flex: 1 }}><span className="me-name">{look.profile.name || "You"}</span>
         <small>{look.profile.title ? `${look.profile.title} · ` : ""}{usd(spent)} / ${budget} today</small></div>
       <span className="me-edit"><Icon name="edit" size={13} /></span>
     </Link>
@@ -98,10 +98,11 @@ function HoldBanner() {
     : `Resumes ${Math.max(0, Math.round((h.until - Date.now()) / 1000)) < 90 ? `in ${Math.max(1, Math.round((h.until - Date.now()) / 1000))}s` : `at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}`;
   return <div className={`hold hold-${h.kind}`} role="status">
     <span className="hold-dot" />
-    <div style={{ minWidth: 0 }}><b>{h.kind === "budget" ? "Squads paused · daily budget almost used" : h.kind === "credits" ? "Squads paused · out of credit" : h.kind === "network" ? "Squads waiting · can't reach the model provider" : "Squads waiting · rate limited"}</b>
+    <div style={{ minWidth: 0 }}><b>{h.kind === "budget" ? "Squads paused · daily budget almost used" : h.kind === "credits" ? (/quota/i.test(h.reason) ? "Squads paused · model quota used up" : "Squads paused · out of credit") : h.kind === "network" ? "Squads waiting · can't reach the model provider" : "Squads waiting · rate limited"}</b>
       <span className="muted"> {h.reason} · {when}. Agents pick up from the exact step they stopped on.</span></div>
     <span style={{ flex: 1 }} />
     {h.kind === "budget" && <Link className="btn sm" href="/wallet/">Budget settings</Link>}
+    {(h.kind === "rate" || h.kind === "credits") && <Link className="btn sm" href="/settings/">Switch model</Link>}
     <button className="btn sm" onClick={async () => { if (h.kind !== "budget" || confirm("Keep running past today's budget? The daily cap won't pause squads again until midnight.")) { await post("/api/hold/resume"); reload(); } }}>
       {h.kind === "budget" ? "Continue today anyway" : "Retry now"}</button>
   </div>;

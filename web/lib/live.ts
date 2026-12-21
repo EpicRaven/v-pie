@@ -62,6 +62,8 @@ export function useSquad(squadId: string | null) {
     if (e.data?.task) setTasks((prev) => ({ ...prev, [e.data.task.id]: e.data.task }));
     if (e.type === "model.call") setCost((c) => c + (e.data.cost ?? 0));
     if (e.type === "squad.done") setSquad((s: any) => s && { ...s, status: "done" });
+    if (e.type === "squad.stopped") setSquad((s: any) => s && { ...s, status: "stopped", paused: 0 });
+    if (e.type === "squad.restarted") setSquad((s: any) => s && { ...s, status: "running" });
     if (e.type === "squad.paused" || e.type === "squad.resumed") setSquad((s: any) => s && { ...s, paused: e.type === "squad.paused" ? 1 : 0 });
   });
   return { events, tasks: Object.values(tasks).sort((a, b) => a.createdAt - b.createdAt), squad, cost };

@@ -31,13 +31,13 @@ export default function WalletPage() {
     {w && <div className="page">
       <CostModeCard />
       <div className="grid4" style={{ marginBottom: 16 }}>
-        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Spent today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}><CountUp value={w.spentToday} format={(n) => usd(n)} /> <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>/ {usd(w.dailyBudget, 0)}</span></div>
+        <div className="card pad"><div className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>Spent today</div><div style={{ fontSize: "calc(24px * var(--fs, 1))", fontWeight: 650, marginTop: 4 }}><CountUp value={w.spentToday} format={(n) => usd(n)} /> <span className="muted" style={{ fontSize: "calc(13px * var(--fs, 1))", fontWeight: 500 }}>/ {usd(w.dailyBudget, 0)}</span></div>
           <div className={`bar ${used > .8 ? "coral" : ""}`} style={{ marginTop: 8 }}><i style={{ width: `${Math.min(100, used * 100)}%` }} /></div></div>
-        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Saved by caching today</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}><CountUp value={w.savedToday} format={(n) => usd(n)} /></div>
+        <div className="card pad"><div className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>Saved by caching today</div><div style={{ fontSize: "calc(24px * var(--fs, 1))", fontWeight: 650, marginTop: 4 }}><CountUp value={w.savedToday} format={(n) => usd(n)} /></div>
           <div className="hint">would have been {usd(w.wouldHaveCost)}</div></div>
-        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Prompt-cache hit rate</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}><CountUp value={w.cacheHitRate} format={(n) => pct(n)} /></div>
+        <div className="card pad"><div className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>Prompt-cache hit rate</div><div style={{ fontSize: "calc(24px * var(--fs, 1))", fontWeight: 650, marginTop: 4 }}><CountUp value={w.cacheHitRate} format={(n) => pct(n)} /></div>
           <div className="hint">{delta === null ? `${num(w.tokens.read)} tokens read from cache` : <span className={delta >= 0 ? "ok" : "err"}>{delta >= 0 ? "▲" : "▼"} {Math.abs(Math.round(delta))} pts vs yesterday</span>}</div></div>
-        <div className="card pad"><div className="muted" style={{ fontSize: 12 }}>Cost per finished task</div><div style={{ fontSize: 24, fontWeight: 650, marginTop: 4 }}>{w.costPerTask === null ? "—" : <CountUp value={w.costPerTask} format={(n) => usd(n)} />}</div>
+        <div className="card pad"><div className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>Cost per finished task</div><div style={{ fontSize: "calc(24px * var(--fs, 1))", fontWeight: 650, marginTop: 4 }}>{w.costPerTask === null ? "—" : <CountUp value={w.costPerTask} format={(n) => usd(n)} />}</div>
           <div className="hint">{w.finishedTasks} tasks finished today · {w.calls} model calls</div></div>
       </div>
       <div className="grid2">
@@ -45,12 +45,12 @@ export default function WalletPage() {
           <div className="sec-t">Per-agent tokens <span className="r row" style={{ gap: 10 }}>{[["var(--acc)", "cache read"], ["#A5B4FC", "cache write"], ["#D4D4D8", "uncached"]].map(([c, l]) =>
             <span key={l} className="row" style={{ gap: 4 }}><i style={{ width: 8, height: 8, borderRadius: 2, background: c }} />{l}</span>)}</span></div>
           {agents.map((a) => { const t = Math.max(1, a.rd + a.wr + a.inp); return <div key={a.agent} className="row" style={{ padding: "7px 0" }}>
-            <div className="row" style={{ width: 120, gap: 8 }}><Avatar id={a.agent} size="xs" /><b style={{ fontSize: 13 }}>{name(a.agent)}</b></div>
+            <div className="row" style={{ width: 120, gap: 8 }}><Avatar id={a.agent} size="xs" /><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{name(a.agent)}</b></div>
             <div className="tokbar" style={{ flex: 1 }}><i style={{ width: `${(a.rd / t) * 100}%` }} /><i style={{ width: `${(a.wr / t) * 100}%` }} /><i style={{ width: `${(a.inp / t) * 100}%` }} /></div>
-            <b style={{ width: 70, fontSize: 12.5 }}>{pct(a.rd / t)} hit</b><span className="muted" style={{ width: 56, textAlign: "right", fontSize: 12.5 }}>{usd(a.cost)}</span></div>; })}
+            <b style={{ width: 70, fontSize: "calc(12.5px * var(--fs, 1))" }}>{pct(a.rd / t)} hit</b><span className="muted" style={{ width: 56, textAlign: "right", fontSize: "calc(12.5px * var(--fs, 1))" }}>{usd(a.cost)}</span></div>; })}
           {!agents.length && <div className="hint">No model calls today yet.</div>}
-          {worst && worst.un > .1 && <div className="row" style={{ marginTop: 12, background: "#FAFAFA", borderRadius: 8, padding: "10px 12px", alignItems: "flex-start" }}>
-            <Avatar id="ledger" size="xs" /><div style={{ flex: 1, fontSize: 12.5, lineHeight: 1.5 }}><b>Ledger:</b> {name(worst.agent)}'s input is {pct(worst.un)} uncached
+          {worst && worst.un > .1 && <div className="row" style={{ marginTop: 12, background: "var(--bg)", borderRadius: 8, padding: "10px 12px", alignItems: "flex-start" }}>
+            <Avatar id="ledger" size="xs" /><div style={{ flex: 1, fontSize: "calc(12.5px * var(--fs, 1))", lineHeight: 1.5 }}><b>Ledger:</b> {name(worst.agent)}'s input is {pct(worst.un)} uncached
               {worst.calls < 6 ? " because its tasks are short and the cache hasn't warmed up yet." : ". Long, changing context (big tool outputs, edited prompts) breaks the cache prefix."}
               {agentMap[worst.agent]?.model.includes("opus") ? " It also runs on Opus; Sonnet would cost about half." : ""}</div>
             <Link className="btn sm" href={`/agents/new/?id=${worst.agent}`}>Tune</Link></div>}
@@ -66,10 +66,10 @@ export default function WalletPage() {
             ["Scout, Recall, Hook, Plug, Ledger", "Five of the squad's agents are plain code: they never call a model.", "$0"],
             ["Tags don't loop", "Agent-to-agent replies are capped per squad, and the same tool call three times stops the agent.", "capped"],
             ["Credit hold", "Near the daily cap or when Anthropic is out of credit, every squad pauses and resumes on its own.", "auto"]].map(([t, d, v], i) =>
-            <div key={t} className="lever"><span className="num">{i + 1}</span><div style={{ flex: 1 }}><b style={{ fontSize: 13 }}>{t}</b><div className="hint">{d}</div></div><span className="chip">{v}</span></div>)}
+            <div key={t} className="lever"><span className="num">{i + 1}</span><div style={{ flex: 1 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{t}</b><div className="hint">{d}</div></div><span className="chip">{v}</span></div>)}
         </div>
       </div>
-      <div className="card pad row" style={{ marginTop: 16, flexWrap: "wrap", gap: 8 }}><b style={{ fontSize: 13.5, marginRight: 6 }}>Guardrails</b>
+      <div className="card pad row" style={{ marginTop: 16, flexWrap: "wrap", gap: 8 }}><b style={{ fontSize: "calc(13.5px * var(--fs, 1))", marginRight: 6 }}>Guardrails</b>
         <span className="chip">Per-task cap {usd(w.taskBudget)}</span><span className="chip">Daily cap {usd(w.dailyBudget)}</span><span className="chip">Per-agent daily caps</span>
         <span className="chip">Pause + tag you at the cap</span><span className="chip">Max steps per task</span>
         <button className="btn sm" style={{ marginLeft: "auto" }} onClick={() => setBudgets(true)}>Edit</button></div>

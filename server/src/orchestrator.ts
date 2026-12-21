@@ -7,7 +7,7 @@ import { grantMachines, machinesFor, machinesLine } from "./machines.js";
 import { config } from "./config.js";
 import { db, uid } from "./db.js";
 import { snapshot } from "./checkpoints.js";
-import { createItem } from "./inbox.js";
+import { createItem, resolveItem } from "./inbox.js";
 import { deliver, runJob } from "./loop.js";
 import { brief } from "./recall.js";
 import { limits } from "./cost.js";
@@ -102,6 +102,42 @@ export function deleteSquad(squadId: string) {
   return sq;
 }
 
+const isStopped = (squadId: string) => (db.prepare("SELECT status FROM squads WHERE id = ?").get(squadId) as any)?.status === "stopped";
+
+/** Stop: queued work is dropped, running agents end after their current step, open tasks are marked
+ *  stopped (failed, with a note) and pending approvals are dismissed. The feed, files and spend stay. */
+export function stopSquad(squadId: string) {
+  const sq = db.prepare("SELECT id, title, status FROM squads WHERE id = ?").get(squadId) as { id: string; title: string; status: string } | undefined;
+  if (!sq) return null;
+  if (sq.status === "done" || sq.status === "stopped") return sq;
+  let dropped = 0;
+  for (let i = queue.length - 1; i >= 0; i--) if (queue[i].squadId === squadId) { queue.splice(i, 1); dropped++; }
+  db.prepare("UPDATE squads SET status = 'stopped', paused = 0 WHERE id = ?").run(squadId);
+  const open = db.prepare("SELECT id FROM tasks WHERE squad_id = ? AND parent_id IS NOT NULL AND status IN ('queued','in_progress','blocked')").all(squadId) as { id: string }[];
+  for (const t of open) updateTask(t.id, { status: "failed" }, "you", "stopped");
+  for (const i of db.prepare("SELECT id FROM inbox WHERE squad_id = ? AND status = 'pending'").all(squadId) as { id: string }[]) resolveItem(i.id, { decision: "dismissed", response: "squad stopped" });
+  const busy = [...new Set((db.prepare("SELECT agent FROM tasks WHERE squad_id = ?").all(squadId) as { agent: string }[]).map((r) => r.agent))];
+  emit(squadId, "squad.stopped", "you", { tasks: open.length, dropped, agents: busy });
+  audit("squad.stopped", "you", { id: squadId, title: sq.title });
+  return { ...sq, status: "stopped" };
+}
+
+/** Restart a stopped squad: every task Stop interrupted runs again with the same agent. */
+export function restartSquad(squadId: string) {
+  if (!isStopped(squadId)) return null;
+  db.prepare("UPDATE squads SET status = 'running' WHERE id = ?").run(squadId);
+  emit(squadId, "squad.restarted", "you", {});
+  const stopped = db.prepare("SELECT id, agent FROM tasks WHERE squad_id = ? AND parent_id IS NOT NULL AND status = 'failed'").all(squadId) as { id: string; agent: string }[];
+  const builders = stopped.filter((t) => t.agent !== "sentinel");
+  for (const t of builders.length ? builders : stopped) retryTask(t.id);
+  if (!stopped.length) { // stopped while Atlas was still planning
+    const root = db.prepare("SELECT detail FROM tasks WHERE squad_id = ? AND parent_id IS NULL").get(squadId) as any;
+    enqueue({ squadId, agentId: "atlas", taskId: null, kind: "plan",
+      prompt: `TASK: ${root?.detail ?? ""}\n\nBreak this into subtasks with create_subtasks. Available agents: ${rosterLine()}. Then post one short message summarising the plan.` });
+  }
+  return { ok: true, tasks: stopped.length };
+}
+
 export function setPaused(squadId: string, paused: boolean) {
   db.prepare("UPDATE squads SET paused = ? WHERE id = ?").run(paused ? 1 : 0, squadId);
   emit(squadId, paused ? "squad.paused" : "squad.resumed", "you", {});
@@ -130,6 +166,7 @@ export function retryTask(id: string): Task | null {
   const t = getTask(id);
   if (!t || !t.parentId || t.status === "done" || t.status === "in_progress") return null;
   if (deletedSquads.has(t.squadId)) return null;
+  if (isStopped(t.squadId)) { db.prepare("UPDATE squads SET status = 'running' WHERE id = ?").run(t.squadId); emit(t.squadId, "squad.restarted", "you", {}); }
   const queued = queue.some((j) => j.taskId === id);
   if (queued) return t;
   const u = updateTask(id, { status: "queued", progress: 0 }, "you", "retry") ?? t;
@@ -168,6 +205,7 @@ function finishSquad(squadId: string, rootId?: string) {
 }
 
 function afterJob(job: Job) {
+  if (isStopped(job.squadId) || deletedSquads.has(job.squadId)) return;
   if (job.eval) {
     if (job.kind === "work" && job.taskId) {
       const t = getTask(job.taskId);

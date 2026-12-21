@@ -103,7 +103,7 @@ export function ModelBrowser({ models, agents, onUse, providers, onAddManual }: 
       <span className="hint">Model not listed?</span>
       <select className="mp-sel" value={manual.provider || providers[0].id} onChange={(e) => setManual({ ...manual, provider: e.target.value })}>
         {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
-      <input className="in mono" style={{ maxWidth: 300, padding: "5px 10px", fontSize: 12 }} placeholder="Model id, e.g. llama3.1:8b" value={manual.model} onChange={(e) => setManual({ ...manual, model: e.target.value })} />
+      <input className="in mono" style={{ maxWidth: 300, padding: "5px 10px", fontSize: "calc(12px * var(--fs, 1))" }} placeholder="Model id, e.g. llama3.1:8b" value={manual.model} onChange={(e) => setManual({ ...manual, model: e.target.value })} />
       <button className="btn sm" disabled={!manual.model.trim()}>Add</button>
     </form>}
   </div>;

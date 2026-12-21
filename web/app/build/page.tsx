@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Graph, layout, useHandoffs, useLanes } from "@/components/Graph";
+import { StopButton, useHalt } from "@/components/StopButton";
 import { InboxActions } from "@/components/InboxActions";
 import { ago, Avatar, Bar, Empty, Icon, Modal, Rich, Top, useNames, since } from "@/components/ui";
 import { api, post, previewUrl, type InboxItem } from "@/lib/api";
@@ -16,6 +17,7 @@ export default function LiveBuild() {
   const { squadId, squad: meta, openAgent } = useStore();
   const { events, tasks, squad } = useSquad(squadId);
   const lanes = useLanes(tasks, events);
+  const halted = useHalt(squad?.status);
   const handoffs = useHandoffs(events);
   const name = useNames();
   const builders = lanes.filter((l) => !["atlas", "hook", "plug", "ledger"].includes(l.id)).length;
@@ -35,12 +37,13 @@ export default function LiveBuild() {
 
   return <>
     <Top title="Live build" chips={<><span className="chip c-acc">{meta?.title ?? squad?.title}</span><span className="chip">{working} agent{working === 1 ? "" : "s"} working</span></>}>
-      <button className="btn" disabled={!squad || squad.status === "done"} onClick={() => post(`/api/squads/${squadId}/pause`, { paused: !squad?.paused })}>
+      <StopButton squad={squad} />
+      <button className="btn" disabled={!squad || squad.status === "done" || squad.status === "stopped"} onClick={() => post(`/api/squads/${squadId}/pause`, { paused: !squad?.paused })}>
         <Icon name={squad?.paused ? "play" : "pause"} size={13} />{squad?.paused ? "Resume" : "Pause all"}</button>
       <Link className="btn" href="/runs/">Trace</Link>
       <button className="btn pri" onClick={openPreview}><Icon name="external" size={13} />Open preview</button>
     </Top>
-    <div className="lbwrap">
+    <div className={`lbwrap ${halted ? "halting" : ""} ${squad?.status === "stopped" ? "is-stopped" : ""}`}>
       <div className="stage">
         <div style={{ position: "relative", width: W, height: H, margin: "0 auto" }}>
           <Graph lanes={lanes} handoffs={handoffs} kind="tree" width={W} height={H} node={30} />
@@ -50,6 +53,7 @@ export default function LiveBuild() {
               role="button" tabIndex={0} onClick={() => openAgent(l.id)} onKeyDown={(e) => e.key === "Enter" && openAgent(l.id)} title="Click for activity and options">
               <b>{t?.title ?? SYS_LABEL[l.id] ?? "Standing by"}</b>
               <div className={`muted ${l.state === "failed" ? "err-line" : ""}`}>{l.activity || "—"}</div>
+              {l.state === "stopped" && <span className="chip" style={{ marginTop: 6 }}>■ stopped</span>}
               {l.state === "failed" && <span className="chip" style={{ marginTop: 6, background: "var(--red-s)", color: "var(--red)" }}>failed · click to retry</span>}
               {l.state === "waiting" && <span className="chip c-coral" style={{ marginTop: 6 }}>needs you</span>}
               <div style={{ marginTop: 7 }} className={l.state === "working" ? "bar-run" : ""}><Bar value={l.progress} tone={l.state === "waiting" ? "coral" : l.state === "done" ? "green" : ""} /></div>
@@ -84,7 +88,7 @@ function SquadChat({ squadId, events }: { squadId: string; events: any[] }) {
   const msgs = events.filter((e) => e.type === "post" || e.type === "resource.shared" || (e.type === "inbox.created" && e.data.item.kind !== "mention"));
   useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" }); }, [msgs.length]);
   return <div className="chat">
-    <div className="hd">#squad-chat <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>agents talking · you can jump in</span></div>
+    <div className="hd">#squad-chat <span className="muted" style={{ fontWeight: 500, fontSize: "calc(12px * var(--fs, 1))" }}>agents talking · you can jump in</span></div>
     <div className="msgs" ref={box}>
       {msgs.map((e) => {
         if (e.type === "inbox.created") {

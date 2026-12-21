@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { DisplaySettings } from "@/components/DisplaySettings";
 import { PortraitEditor } from "@/components/PortraitEditor";
 import { colorOf, Icon, Top, useTraits } from "@/components/ui";
 import { del, post, put } from "@/lib/api";
 import { defaultTraits, Portrait, type Traits } from "@/lib/pfp";
 import { feeling, MOODS, SIGNATURES } from "@/lib/mood";
 import { useStore, type Persona } from "@/lib/store";
-import { ACCENTS, FX, normalizeTheme, PRESETS, TARGETS, type Accent, type Theme } from "@/lib/theme";
+import { ACCENTS, DARK_ACC, FX, isDark, MODES, normalizeTheme, PRESETS, TARGETS, type Accent, type Theme } from "@/lib/theme";
 
 type Tab = "profile" | "portraits" | "themes";
 
@@ -22,7 +23,7 @@ export default function ProfilePage() {
     <div className="tabs" style={{ padding: "0 24px" }}>
       <button className={tab === "profile" ? "on" : ""} onClick={() => go("profile")}>Your profile</button>
       <button className={tab === "portraits" ? "on" : ""} onClick={() => go("portraits")}>Agent portraits</button>
-      <button className={tab === "themes" ? "on" : ""} onClick={() => go("themes")}>Themes</button>
+      <button className={tab === "themes" ? "on" : ""} onClick={() => go("themes")}>Display & themes</button>
     </div>
     <div className="page">
       {tab === "profile" && <ProfileTab />}
@@ -151,10 +152,10 @@ function PersonaEditor({ id, name }: { id: string; name: string }) {
 }
 
 function ThemeSwatch({ t, big }: { t: Theme; big?: boolean }) {
-  const a = ACCENTS[t.accent];
-  const style = { "--acc": a.acc, "--fx-strength": t.strength, "--fx-speed": t.speed === "slow" ? 1.7 : t.speed === "fast" ? .55 : 1 } as React.CSSProperties;
-  return <div className={`fxsw th-sw ${big ? "big" : ""}`} data-fx={t.fx} style={style}>
-    <div className="th-rail" /><div className="th-body"><i style={{ background: a.acc }} /><i /><i className="short" /></div>
+  const a = ACCENTS[t.accent], dark = isDark(t.mode), acc = dark ? DARK_ACC[t.accent] : a.acc;
+  const style = { "--acc": acc, "--fx-strength": t.strength, "--fx-speed": t.speed === "slow" ? 1.7 : t.speed === "fast" ? .55 : 1 } as React.CSSProperties;
+  return <div className={`fxsw th-sw ${dark ? "sw-dark" : "sw-light"} ${big ? "big" : ""}`} data-fx={t.fx} style={style}>
+    <div className="th-rail" /><div className="th-body"><i style={{ background: acc }} /><i /><i className="short" /></div>
   </div>;
 }
 
@@ -183,13 +184,17 @@ function ThemesTab() {
     if (!confirm(`Delete the theme "${n}"?`)) return;
     await del(`/api/appearance/themes/${encodeURIComponent(n)}`).catch(() => {}); reloadLook(); toast(`Deleted "${n}"`);
   };
-  const Card = ({ th, mine }: { th: Theme; mine?: boolean }) => <div className={`th-card ${same(th, t) ? "on" : ""}`}>
-    <button className="th-pick" onClick={() => setT(normalizeTheme(th))}><ThemeSwatch t={th} />
+  // A light preset keeps whichever mode you chose; the dark presets bring their own.
+  const pick = (th: Theme) => normalizeTheme({ ...th, mode: th.mode ?? t.mode });
+  const Card = ({ th, mine }: { th: Theme; mine?: boolean }) => <div className={`th-card ${same(pick(th), t) ? "on" : ""}`}>
+    <button className="th-pick" onClick={() => setT(pick(th))}><ThemeSwatch t={pick(th)} />
+      {th.mode === "dark" && <span className="th-mode">DARK</span>}
       <b>{th.name}</b><small>{ACCENTS[th.accent].name} · {FX.find((f) => f.id === th.fx)?.name}</small></button>
     {mine && <button className="th-del" title="Delete theme" aria-label={`Delete ${th.name}`} onClick={() => remove(th.name!)}><Icon name="trash" size={13} /></button>}
   </div>;
 
   return <div className="col" style={{ gap: 16 }}>
+    <DisplaySettings />
     <div className="card pad">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
         <div><h3 style={{ margin: 0 }}>Themes</h3><div className="hint">Click one to preview it on the whole app. Nothing changes for good until you apply it.</div></div>
@@ -197,6 +202,10 @@ function ThemesTab() {
           {dirty && <button className="btn" onClick={() => setT(look.theme)}>Undo preview</button>}
           <button className="btn pri" disabled={!dirty} onClick={() => apply()}>{dirty ? "Apply theme" : "Applied"}</button></div>
       </div>
+      <div className="pe-row" style={{ marginBottom: 14 }}><span className="pe-lb">Appearance</span>
+        <div className="mode-pick" role="radiogroup" aria-label="Appearance">{MODES.map((m) => <button key={m.id} role="radio" aria-checked={t.mode === m.id}
+          className={`mode-opt ${t.mode === m.id ? "on" : ""}`} onClick={() => set({ mode: m.id })}>
+          <span className={`mode-sw ${m.id[0]}`}><i /></span>{m.name}</button>)}</div></div>
       <div className="th-grid">{PRESETS.map((th) => <Card key={th.name} th={th} />)}</div>
       {look.themes.length > 0 && <>
         <div className="pe-lb" style={{ margin: "16px 0 8px" }}>Your themes</div>

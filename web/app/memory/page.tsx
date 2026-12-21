@@ -48,7 +48,7 @@ export default function MemoryPage() {
         <div className="recall-list">{notes.slice(0, 40).map((n) => <div key={n.id} className="recall-row">
           <Avatar id={n.agent} size="xs" />
           <span className={`chip ${n.kind === "stuck" ? "c-red" : n.kind === "done" ? "c-green" : n.kind === "decision" ? "c-acc" : ""}`}>{n.kind}</span>
-          <span style={{ minWidth: 0, flex: 1 }}><b>{name(n.agent)}</b> {n.text}</span><span className="muted" style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>{since(n.ts)}</span>
+          <span style={{ minWidth: 0, flex: 1 }}><b>{name(n.agent)}</b> {n.text}</span><span className="muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))", whiteSpace: "nowrap" }}>{since(n.ts)}</span>
         </div>)}</div>
         {!notes.length && <div className="hint">{rec?.notes.length ? "Nothing matches." : "Summaries appear as soon as agents finish tasks, share files or record decisions."}</div>}
       </div>
@@ -57,7 +57,7 @@ export default function MemoryPage() {
         <div className="sec-t">Decisions log <span className="chip">shared by every agent</span><span className="r">maintained by Scribe</span></div>
         {decisions.slice(0, 30).map((m) => <div key={m.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)", alignItems: "flex-start" }}>
           <Avatar id={m.author} size="xs" />
-          <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 13 }}>{title(m)}</b>
+          <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{title(m)}</b>
             <div className="hint">{name(m.author)} · {m.scope === "squad" ? "this squad" : m.scope === "preference" ? "your preference" : "workspace"} · {clock(m.ts)}
               {m.status === "proposed" && <span style={{ color: "var(--coral)" }}> · proposed, needs your OK</span>}</div></div>
           {m.status === "proposed" ? <button className="btn sm pri" onClick={() => accept(m)}>Accept</button> : <button className="btn sm" onClick={() => setEdit(m)}>Edit</button>}
@@ -67,8 +67,8 @@ export default function MemoryPage() {
       <div className="card pad">
         <div className="sec-t">Knowledge sources <span className="chip">searched, not pasted</span></div>
         {sources.map((m) => <div key={m.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
-          <span className="av sm" style={{ background: "var(--line2)", color: "var(--ink2)", fontSize: 10 }}>{/^https?:/.test(m.title ?? "") ? "URL" : "TXT"}</span>
-          <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 13, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title(m)}</b>
+          <span className="av sm" style={{ background: "var(--line2)", color: "var(--ink2)", fontSize: "calc(10px * var(--fs, 1))" }}>{/^https?:/.test(m.title ?? "") ? "URL" : "TXT"}</span>
+          <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title(m)}</b>
             <div className="hint">{Math.round(m.text.length / 1000)}k chars · added {since(m.ts)} · {m.scope}</div></div>
           <span className={`chip ${Date.now() - m.ts < 2 * 86_400_000 ? "c-green" : "c-amber"}`}>{Date.now() - m.ts < 2 * 86_400_000 ? "fresh" : `${Math.floor((Date.now() - m.ts) / 86_400_000)}d old`}</span>
           <button className="btn sm ghost" onClick={() => setEdit(m)}>View</button>
@@ -79,11 +79,11 @@ export default function MemoryPage() {
         <div className="sec-t">Skills & procedures <span className="r">procedures agents saved after they worked</span></div>
         {procedures.map((m) => <div key={m.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
           <span className="av sm" style={{ background: "var(--line2)", color: "var(--ink2)" }}>P</span>
-          <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 13 }}>{title(m)}</b><div className="hint">{name(m.author)} · {m.status === "proposed" ? "new · waiting for review" : "active"}</div></div>
+          <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{title(m)}</b><div className="hint">{name(m.author)} · {m.status === "proposed" ? "new · waiting for review" : "active"}</div></div>
           {m.status === "proposed" ? <button className="btn sm" onClick={() => setEdit(m)}>Review</button> : <span className="chip c-green">active</span>}</div>)}
         {skills?.map((sk) => <div key={sk.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
           <span className="av sm" style={{ background: "var(--acc-s)", color: "var(--acc)" }}>S</span>
-          <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 13 }}>{sk.name}</b><div className="hint">installed skill · {sk.agents.length ? sk.agents.map(name).join(", ") : "not attached"}</div></div>
+          <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{sk.name}</b><div className="hint">installed skill · {sk.agents.length ? sk.agents.map(name).join(", ") : "not attached"}</div></div>
           <span className="chip c-green">active</span></div>)}
         {!procedures.length && !skills?.length && <div className="hint">No procedures yet. <Link className="tag" href="/skills/">Install skills →</Link></div>}
       </div>

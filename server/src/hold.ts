@@ -85,18 +85,65 @@ export function holdForError(e: unknown): Hold | null {
       : `${(e as Error).message.split(":")[0]} says the account is out of credit or quota. Top it up and V-Pie carries on; it checks again every 30 minutes.`, Date.now() + CREDIT_RECHECK_MS);
     return hold;
   }
+  // Some providers answer 429 when the real problem is quota: out of credit, or a free model's daily cap.
+  // Retrying those every few seconds never helps, so they get a long hold and a message that says what to do.
+  const who = anth ? "Anthropic" : ((e as Error).message.split(/ \d{3}:/)[0] || "The model provider");
+  const detail = providerDetail(e);
+  if (status === 429 && /insufficient_quota|exceeded your current quota|quota exceeded|free-models-per-day|per[- ]day|daily (limit|quota)|requests per day|RPD/i.test(msg)) {
+    const reset = resetAt(e) ?? Date.now() + 60 * 60_000;
+    startHold("credits", `${who} says this model's quota is used up${detail ? ` (${detail})` : ""}. Switch the agents to another model in Models & Keys, add credit, or wait until ${new Date(reset).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`, reset);
+    return hold;
+  }
   if (status === 429 || status === 529 || status === 503 || status === 502) {
     rateStrikes++;
-    const after = Number(((e as any).headers as any)?.get?.("retry-after"));
-    const ms = Number.isFinite(after) && after > 0 ? after * 1000 : Math.min(15 * 60_000, 15_000 * 2 ** (rateStrikes - 1));
-    startHold("rate", status === 429 ? "The model provider's rate limit was reached. Waiting, then resuming." : "The model provider is overloaded. Waiting, then resuming.", Date.now() + ms);
+    calmUntil = Date.now() + 10 * 60_000; calmOk = 0; // one call at a time for a while after a rate limit
+    const backoff = Math.min(15 * 60_000, 15_000 * 2 ** (rateStrikes - 1));
+    const asked = resetAt(e);
+    const until = Math.max(Date.now() + 2000, asked ?? Date.now() + backoff);
+    const secs = Math.round((until - Date.now()) / 1000);
+    const wait = secs >= 90 ? `${Math.round(secs / 60)} min` : `${secs}s`;
+    startHold("rate", status === 429
+      ? `${who} rate limit reached${detail ? ` (${detail})` : ""}. Waiting ${wait}, then resuming one agent at a time.${rateStrikes >= 3 ? " This keeps happening: a paid model or a different provider in Models & Keys avoids it." : ""}`
+      : `${who} is overloaded. Waiting ${wait}, then resuming.`, until);
     return hold;
   }
   return null;
 }
 
+/** When the provider says it can take another call: Retry-After (seconds or a date), OpenRouter's X-RateLimit-Reset (epoch ms)
+ *  or OpenAI's x-ratelimit-reset-requests / -tokens ("1s", "6m0s"). Capped at a day. */
+function resetAt(e: unknown): number | null {
+  const h = (e as any)?.headers; const get = (k: string): string | null => (typeof h?.get === "function" ? h.get(k) : h?.[k]) ?? null;
+  const now = Date.now(), cap = (t: number) => (t > now ? Math.min(t, now + 86_400_000) : null);
+  const ra = get("retry-after");
+  if (ra) { const n = Number(ra); if (Number.isFinite(n) && n > 0) return cap(now + n * 1000); const d = Date.parse(ra); if (d) return cap(d); }
+  const xr = Number(get("x-ratelimit-reset"));
+  if (Number.isFinite(xr) && xr > 0) return cap(xr > 1e12 ? xr : xr > 1e9 ? xr * 1000 : now + xr * 1000);
+  const dur = [get("x-ratelimit-reset-requests"), get("x-ratelimit-reset-tokens")].filter(Boolean).map((v) => {
+    let ms = 0; for (const [, n, u] of String(v).matchAll(/([\d.]+)(ms|h|m|s)/g)) ms += Number(n) * ({ ms: 1, s: 1000, m: 60_000, h: 3_600_000 } as any)[u]; return ms;
+  }).filter((x) => x > 0);
+  return dur.length ? cap(now + Math.max(...dur)) : null;
+}
+
+/** The provider's own words, shortened, so you can see which limit it was. */
+function providerDetail(e: unknown): string {
+  const b = (e as any)?.error; const raw = b?.error?.message ?? b?.message ?? (typeof b?.error === "string" ? b.error : "") ?? "";
+  return String(raw).replace(/\s+/g, " ").trim().slice(0, 140);
+}
+
+/** After a rate limit, calls go out one at a time, a little apart, for ten minutes. Without this every agent
+ *  that was waiting fires at the same instant when the hold ends and trips the limit again. */
+let calmUntil = 0, calmOk = 0, gate: Promise<void> = Promise.resolve();
+export const calm = () => Date.now() < calmUntil;
+export function rateGate<T>(fn: () => Promise<T>): Promise<T> {
+  if (!calm()) return fn();
+  const run = gate.then(async () => { await waitForCredits(); return fn(); });
+  gate = run.then(() => sleep(1500), () => sleep(1500)) as Promise<void>;
+  return run;
+}
+
 /** A successful call ends rate backoff. */
-export function callSucceeded() { rateStrikes = 0; netStrikes = 0; }
+export function callSucceeded() { rateStrikes = 0; netStrikes = 0; if (calmUntil && ++calmOk >= 5) calmUntil = 0; } // five clean calls in a row end the slow start
 
 export function holdInfo() {
   const h = holdState();

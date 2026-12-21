@@ -1,4 +1,5 @@
 "use client";
+import { DisplaySettings } from "@/components/DisplaySettings";
 import { useMemo, useState } from "react";
 import { Modal, modelLabel, Top } from "@/components/ui";
 import { ModelPicker } from "@/components/ModelPicker";
@@ -103,7 +104,7 @@ export default function SettingsPage() {
           : <table className="tbl"><thead><tr><th>Provider</th><th>Endpoint</th><th>Key</th><th>Models</th><th>Price in / out <span className="muted">per 1M</span></th><th /></tr></thead><tbody>
             {keys.map((x) => <tr key={x.id}>
               <td><span className="row" style={{ gap: 8 }}><span className="pv-mono sm">{mono(presetOf(x.preset)?.name ?? x.label)}</span><span><b>{x.label}</b><div className="hint">{KIND_LABEL[x.kind]}</div></span></span></td>
-              <td className="mono muted" style={{ fontSize: 11.5, maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis" }}>{x.baseUrl ?? "api.anthropic.com"}</td>
+              <td className="mono muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis" }}>{x.baseUrl ?? "api.anthropic.com"}</td>
               <td className="mono">{x.last4 ? `••••${x.last4}` : <span className="muted">none</span>}</td>
               <td>{x.models}</td>
               <td><Prices k={x} onSaved={reload} /></td>
@@ -153,9 +154,10 @@ export default function SettingsPage() {
           onAddManual={async (provider, model) => { try { setModels(await post("/api/models/manual", { provider, model })); reload(); toast(`${model} added`); } catch (er) { toast((er as Error).message); } }} />}
         {!models?.length && keys.filter((x) => x.kind !== "anthropic" && !x.models).map((x) => <div key={x.id} className="pv-models"><b>{x.label}</b> <span className="muted">no models listed</span>
           <form className="row" style={{ gap: 6, marginTop: 8 }} onSubmit={async (e) => { e.preventDefault(); try { setModels(await post("/api/models/manual", { provider: x.id, model: manual[x.id] })); setManual({ ...manual, [x.id]: "" }); reload(); } catch (er) { toast((er as Error).message); } }}>
-            <input className="in mono" style={{ maxWidth: 320, padding: "5px 10px", fontSize: 12 }} placeholder="Model id, e.g. llama3.1:8b" value={manual[x.id] ?? ""} onChange={(e) => setManual({ ...manual, [x.id]: e.target.value })} />
+            <input className="in mono" style={{ maxWidth: 320, padding: "5px 10px", fontSize: "calc(12px * var(--fs, 1))" }} placeholder="Model id, e.g. llama3.1:8b" value={manual[x.id] ?? ""} onChange={(e) => setManual({ ...manual, [x.id]: e.target.value })} />
             <button className="btn sm" disabled={!manual[x.id]?.trim()}>Add</button></form></div>)}
       </div>
+      <DisplaySettings />
     </div></div>
     {adding && <AddProvider preset={adding} onClose={() => setAdding(null)} onDone={(m) => { setAdding(null); toast(m); reload(); reloadModels(); }} />}
   </>;

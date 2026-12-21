@@ -16,7 +16,7 @@ import { db, json } from "./db.js";
 import { deleteCase, evalSummary, runEvals, saveCase } from "./evals.js";
 import { addComment, changedFiles, fileDiff, listComments, listWorkspace, resolveComment, reviewChecks } from "./files.js";
 import { addMemory, deleteMemory, listMemory, memoryScopes, updateMemory } from "./memory.js";
-import { deleteSquad, retryTask, onMentions, setPaused } from "./orchestrator.js";
+import { deleteSquad, restartSquad, retryTask, stopSquad, onMentions, setPaused } from "./orchestrator.js";
 import { appearance, deleteCustomTheme, reactionOk, resetAvatar, resetPersona, saveAvatar, saveCustomTheme, savePersona, saveProfile, saveTheme } from "./appearance.js";
 import { credentialSource, listKeys, listModels } from "./providers.js";
 import { safePath } from "./sandbox.js";
@@ -32,7 +32,7 @@ const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".ht
   ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".pdf": "application/pdf" };
 
-const AUDIT_TYPES = ["squad.deleted", "hold.started", "hold.ended", "inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
+const AUDIT_TYPES = ["squad.deleted", "squad.stopped", "hold.started", "hold.ended", "inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
   "connection.access", "cost.mode", "connection.oauth", "connection.refresh_failed", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted", "machine.added", "machine.updated", "machine.removed", "machine.trusted", "machine.exec",
   "automation.fired", "skill.installed", "skill.removed", "squad.paused", "squad.resumed", "agent.saved", "agent.rollback", "agent.deleted", "memory.accepted"];
 
@@ -153,6 +153,14 @@ export function registerRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>("/api/squads/:id", async (req, reply) => {
     const sq = deleteSquad(req.params.id);
     return sq ? { ok: true, title: sq.title } : reply.code(404).send({ error: "no such task" });
+  });
+  app.post<{ Params: { id: string } }>("/api/squads/:id/stop", async (req, reply) => {
+    const sq = stopSquad(req.params.id);
+    return sq ? { ok: true, status: sq.status } : reply.code(404).send({ error: "no such task" });
+  });
+  app.post<{ Params: { id: string } }>("/api/squads/:id/restart", async (req, reply) => {
+    const r = restartSquad(req.params.id);
+    return r ?? reply.code(409).send({ error: "only a stopped task can be restarted" });
   });
   app.post<{ Params: { id: string } }>("/api/tasks/:id/retry", async (req, reply) => {
     const t = retryTask(req.params.id);

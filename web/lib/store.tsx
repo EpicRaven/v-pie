@@ -1,4 +1,5 @@
 "use client";
+import { installDisplay } from "./display";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, del, type Agent, type Squad } from "./api";
 import { useEvents } from "./live";
@@ -36,8 +37,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const reloadLook = useCallback(() => api<{ profile: Profile; avatars: Record<string, unknown>; theme: unknown; themes?: unknown[]; personas?: Record<string, Persona> }>("/api/appearance")
     .then((a) => setLook({ profile: a.profile, avatars: a.avatars ?? {}, theme: normalizeTheme(a.theme), themes: (a.themes ?? []).map(normalizeTheme), personas: a.personas ?? {} })).catch(() => {}), []);
   useEffect(() => { reloadLook(); }, [reloadLook]);
+  useEffect(() => installDisplay(), []); // window zoom + text size, and Ctrl +/−/0
   // The theme is applied to <html>; a preview from the theme editor wins until it's saved or cancelled.
-  useEffect(() => { applyTheme(preview ?? look.theme); }, [look.theme, preview]);
+  useEffect(() => {
+    const t = preview ?? look.theme; applyTheme(t);
+    if (t.mode !== "system") return;
+    const mq = matchMedia("(prefers-color-scheme: dark)"), on = () => applyTheme(t);
+    mq.addEventListener("change", on); return () => mq.removeEventListener("change", on);
+  }, [look.theme, preview]);
 
   const loadSquads = useCallback(() => api<Squad[]>("/api/squads").then((s) => {
     setSquads(s);
@@ -53,7 +60,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { loadSquads(); reloadAgents(); loadInbox(); loadWallet(); loadHealth(); }, [loadSquads, reloadAgents, loadInbox, loadWallet, loadHealth]);
   useEvents((e) => {
-    if (e.type === "squad.created" || e.type === "squad.done" || e.type === "review.approved" || e.type === "squad.deleted") loadSquads();
+    if (e.type === "squad.created" || e.type === "squad.done" || e.type === "squad.stopped" || e.type === "squad.restarted" || e.type === "review.approved" || e.type === "squad.deleted") loadSquads();
     if (e.type.startsWith("inbox.")) loadInbox();
     if (e.type === "model.call") setSpent((s) => s + (e.data.cost ?? 0));
     if (e.type === "agent.saved" || e.type === "agent.rollback" || e.type === "skill.installed") reloadAgents();

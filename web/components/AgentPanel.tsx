@@ -73,16 +73,16 @@ function Body({ id, squadId, agent, persona, close }: { id: string; squadId: str
     <div className="dr-head">
       <div className="dr-av"><Avatar id={id} size="lg" live={state === "working"} wait={state === "waiting"} />{feel && <span className="mood-bubble lg" key={feel}>{feel}</span>}</div>
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div className="row" style={{ gap: 8 }}><h2 style={{ margin: 0, fontSize: 18 }}>{name(id)}</h2><span className={`chip st-${state}`}>{state}</span></div>
-        <div className="muted" style={{ fontSize: 12.5 }}>{agent?.role ?? SYSTEM_ROLE[id] ?? "Agent"}</div>
+        <div className="row" style={{ gap: 8 }}><h2 style={{ margin: 0, fontSize: "calc(18px * var(--fs, 1))" }}>{name(id)}</h2><span className={`chip st-${state}`}>{state}</span></div>
+        <div className="muted" style={{ fontSize: "calc(12.5px * var(--fs, 1))" }}>{agent?.role ?? SYSTEM_ROLE[id] ?? "Agent"}</div>
         <div className="hint" style={{ marginTop: 4 }}>{agent?.kind === "llm" ? <>{modelLabel(agent.model)} · effort {agent.effort}</> : "Deterministic system agent"}{mood && mood.id !== "neutral" ? ` · ${mood.emoji} ${mood.name}` : ""}</div>
       </div>
       <button className="btn sm ghost" onClick={close} aria-label="Close"><Icon name="x" size={15} /></button>
     </div>
     {lane && <div className="dr-now">
-      <div className="row" style={{ justifyContent: "space-between", fontSize: 12.5 }}><span className="muted">Now</span><b>{Math.round(lane.progress)}%</b></div>
+      <div className="row" style={{ justifyContent: "space-between", fontSize: "calc(12.5px * var(--fs, 1))" }}><span className="muted">Now</span><b>{Math.round(lane.progress)}%</b></div>
       <div className={state === "working" ? "bar-run" : ""}><Bar value={lane.progress} tone={state === "waiting" ? "coral" : state === "done" ? "green" : ""} /></div>
-      <div style={{ fontSize: 13, marginTop: 6 }}>{lane.activity || "—"}{state === "working" && <span className="dots"><i /><i /><i /></span>}</div>
+      <div style={{ fontSize: "calc(13px * var(--fs, 1))", marginTop: 6 }}>{lane.activity || "—"}{state === "working" && <span className="dots"><i /><i /><i /></span>}</div>
     </div>}
 
     {agent?.kind === "llm" && squadId && <div className="dr-msg">
@@ -92,7 +92,7 @@ function Body({ id, squadId, agent, persona, close }: { id: string; squadId: str
 
     <div className="dr-acts">
       {myTasks.filter((t) => t.status === "failed" || t.status === "blocked").map((t) => <button key={t.id} className="btn sm" onClick={() => retry(t.id)}><Icon name="play" size={12} />Retry “{t.title.slice(0, 28)}{t.title.length > 28 ? "…" : ""}”</button>)}
-      {squadId && squad && squad.status !== "done" && <button className="btn sm" onClick={() => post(`/api/squads/${squadId}/pause`, { paused: !squad.paused })}><Icon name={squad.paused ? "play" : "pause"} size={12} />{squad.paused ? "Resume squad" : "Pause squad"}</button>}
+      {squadId && squad && squad.status !== "done" && squad.status !== "stopped" && <button className="btn sm" onClick={() => post(`/api/squads/${squadId}/pause`, { paused: !squad.paused })}><Icon name={squad.paused ? "play" : "pause"} size={12} />{squad.paused ? "Resume squad" : "Pause squad"}</button>}
       <Link className="btn sm" href={`/profile/?agent=${id}#portraits`} onClick={close}><Icon name="edit" size={12} />Portrait & personality</Link>
       {agent?.kind === "llm" && <Link className="btn sm" href="/agents/" onClick={close}><Icon name="agents" size={12} />Agent settings</Link>}
       {agent?.kind === "llm" && <Link className="btn sm" href="/settings/" onClick={close}><Icon name="keys" size={12} />Change model</Link>}
@@ -110,7 +110,7 @@ function Body({ id, squadId, agent, persona, close }: { id: string; squadId: str
         : <div className="hint">Nothing from {name(id)} in this squad yet.</div>)}
       {tab === "tasks" && (myTasks.length ? myTasks.map((t) => <div key={t.id} className="dr-task">
         <div className="row" style={{ justifyContent: "space-between", gap: 8 }}><b>{t.title}</b><StatusChip status={t.status} /></div>
-        <div className="muted" style={{ fontSize: 12, margin: "3px 0 6px" }}>{t.detail.slice(0, 220)}</div>
+        <div className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))", margin: "3px 0 6px" }}>{t.detail.slice(0, 220)}</div>
         <Bar value={t.progress} tone={t.status === "done" ? "green" : t.status === "failed" ? "coral" : ""} />
         {(t.status === "failed" || t.status === "blocked") && <button className="btn sm" style={{ marginTop: 8 }} onClick={() => retry(t.id)}>Retry</button>}
       </div>) : <div className="hint">No tasks assigned in this squad.</div>)}

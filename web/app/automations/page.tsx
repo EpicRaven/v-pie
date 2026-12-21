@@ -70,11 +70,11 @@ export default function AutomationsPage() {
     <div className="page"><div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 360px", gap: 20, alignItems: "start", maxWidth: 1240 }}>
       <div className="col">
         {data?.map((a) => <div key={a.id} className="card pad" style={{ opacity: a.enabled ? 1 : .75 }}>
-          <div className="row"><b style={{ fontSize: 14.5 }}>{a.name}</b><span className="muted" style={{ fontSize: 12 }}>{a.runs} run{a.runs === 1 ? "" : "s"}</span>
+          <div className="row"><b style={{ fontSize: "calc(14.5px * var(--fs, 1))" }}>{a.name}</b><span className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>{a.runs} run{a.runs === 1 ? "" : "s"}</span>
             <div style={{ marginLeft: "auto" }}><Toggle on={a.enabled} onChange={async (v) => { await patch(`/api/automations/${a.id}`, { enabled: v }); reload(); }} /></div></div>
           <Steps a={a} />
           {!!a.machines?.length && <div className="mpick">{a.machines.map((id) => <span key={id} className="chip"><span className="mono">ssh</span> {mLabel(id)}</span>)}</div>}
-          <div className="row" style={{ fontSize: 12, color: "var(--ink3)" }}>
+          <div className="row" style={{ fontSize: "calc(12px * var(--fs, 1))", color: "var(--ink3)" }}>
             <span>{a.lastRun ? `Last run ${since(a.lastRun)}${a.lastCost !== null ? ` · ${usd(a.lastCost)}` : ""}` : "Never run"}
               {a.avgCost !== null && a.runs > 1 ? ` · avg ${usd(a.avgCost)}` : ""}{a.nextRun && a.enabled ? ` · next in ${until(a.nextRun)}` : ""} · cap {usd(a.budgetUsd)} / run</span>
             <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
@@ -87,9 +87,9 @@ export default function AutomationsPage() {
         {data && !data.length && <div className="card"><Empty title="No automations yet">Describe one on the right. Atlas turns it into a trigger and steps you can edit.</Empty></div>}
       </div>
       <div className="card pad">
-        <b style={{ fontSize: 14.5 }}>Describe it, Atlas builds it</b>
+        <b style={{ fontSize: "calc(14.5px * var(--fs, 1))" }}>Describe it, Atlas builds it</b>
         <div className="hint">Plain English → a trigger + steps you can edit</div>
-        <textarea id="describe" className="ta" rows={4} style={{ marginTop: 12, background: "#FAFAFA" }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Every Monday at 9, …" />
+        <textarea id="describe" className="ta" rows={4} style={{ marginTop: 12, background: "var(--bg)" }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Every Monday at 9, …" />
         {!draft && <button className="btn pri" style={{ marginTop: 10 }} disabled={busy || text.trim().length < 8} onClick={() => build()}>{busy ? "Drafting…" : "Draft automation"}</button>}
         {draft && <>
           {editing ? <div style={{ marginTop: 12 }}>
@@ -99,10 +99,10 @@ export default function AutomationsPage() {
             <div className="field"><label className="lb">Steps <span className="muted">(one per line)</span></label>
               <textarea className="ta" rows={4} value={draft.steps.join("\n")} onChange={(e) => setDraft({ ...draft, steps: e.target.value.split("\n") })} /></div>
             <div className="field"><label className="lb">Budget per run ($)</label><input className="in" type="number" step={0.05} min={0.05} value={draft.budgetUsd ?? 0.5} onChange={(e) => setDraft({ ...draft, budgetUsd: Number(e.target.value) })} /></div>
-          </div> : <div className="code" style={{ marginTop: 12, fontSize: 12 }}>{yaml}</div>}
+          </div> : <div className="code" style={{ marginTop: 12, fontSize: "calc(12px * var(--fs, 1))" }}>{yaml}</div>}
           <div className="field" style={{ marginTop: 12 }}><label className="lb">Remote machines <span className="muted">(over SSH)</span></label>
             <MachinePick all={machines} value={draft.machines ?? []} onChange={(v) => setDraft({ ...draft, machines: v })} /></div>
-          {dry && <div className="card pad" style={{ marginTop: 10, background: "#FAFAFA", fontSize: 12.5, lineHeight: 1.55 }}>
+          {dry && <div className="card pad" style={{ marginTop: 10, background: "var(--bg)", fontSize: "calc(12.5px * var(--fs, 1))", lineHeight: 1.55 }}>
             <b>Dry run</b> · nothing was started. Each run, Atlas gets this task in a new squad:
             <div className="ink2" style={{ marginTop: 6 }}>“{draft.brief}”</div>
             <div className="hint" style={{ marginTop: 6 }}>It plans, the squad builds, and Ledger stops the run at {usd(draft.budgetUsd ?? 0.5)}. Risky steps still go to your Inbox.{draft.machines?.length ? ` It may run commands on ${draft.machines.map(mLabel).join(", ")}, following each machine's mode.` : ""}</div></div>}
@@ -120,10 +120,10 @@ export default function AutomationsPage() {
       </div>
     </div></div>
     {recipes && <Modal title="Recipes" onClose={() => setRecipes(false)}>
-      <div className="col" style={{ gap: 8 }}>{RECIPES.map((r) => <button key={r} className="card pad" style={{ textAlign: "left", fontSize: 13 }} onClick={() => { setText(r); setRecipes(false); build(r); }}>{r}</button>)}</div></Modal>}
+      <div className="col" style={{ gap: 8 }}>{RECIPES.map((r) => <button key={r} className="card pad" style={{ textAlign: "left", fontSize: "calc(13px * var(--fs, 1))" }} onClick={() => { setText(r); setRecipes(false); build(r); }}>{r}</button>)}</div></Modal>}
     {hook && hook.trigger.type === "webhook" && <Modal title="Webhook" onClose={() => setHook(null)}>
       <div className="hint" style={{ marginBottom: 8 }}>POST to this URL to start “{hook.name}”. The request body is passed to the squad as data, not instructions. Keep the token secret.</div>
-      <div className="code" style={{ fontSize: 12 }}>{`curl -X POST ${API || location.origin}/api/hooks/${hook.id} \\\n  -H "x-vpie-token: ${hook.trigger.token}" \\\n  -H "content-type: application/json" -d '{"status":"failed"}'`}</div>
+      <div className="code" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>{`curl -X POST ${API || location.origin}/api/hooks/${hook.id} \\\n  -H "x-vpie-token: ${hook.trigger.token}" \\\n  -H "content-type: application/json" -d '{"status":"failed"}'`}</div>
     </Modal>}
   </>;
 }

@@ -9,7 +9,7 @@ import { createItem } from "./inbox.js";
 import { overBudget, record } from "./ledger.js";
 import { refreshExpiring } from "./oauth.js";
 import { effective, limits } from "./cost.js";
-import { callSucceeded, holdForError, holdState, waitForCredits } from "./hold.js";
+import { callSucceeded, holdForError, holdState, rateGate, waitForCredits } from "./hold.js";
 import { callModel } from "./model.js";
 import { isAnthropicModel } from "./providers.js";
 import { executeTool, TOOLS } from "./tools.js";
@@ -75,7 +75,10 @@ function trimInput(input: unknown) {
 async function waitWhilePaused(squadId: string) {
   while ((db.prepare("SELECT paused FROM squads WHERE id = ?").get(squadId) as any)?.paused) await new Promise((r) => setTimeout(r, 500));
   if (deletedSquads.has(squadId)) throw new SquadDeleted();
+  if ((db.prepare("SELECT status FROM squads WHERE id = ?").get(squadId) as any)?.status === "stopped") throw new SquadStopped();
 }
+/** Thrown inside a running agent when you press Stop: it ends after its current step, nothing is deleted. */
+export class SquadStopped extends Error { constructor() { super("stopped by you"); } }
 /** Thrown inside a running agent when you delete its squad: the job just ends. */
 export class SquadDeleted extends Error { constructor() { super("squad deleted"); } }
 
@@ -139,7 +142,7 @@ export async function runJob(job: Job): Promise<void> {
       emit(job.squadId, "agent.thinking", agent.id, { step, taskId: job.taskId });
       const t0 = Date.now();
       let res: Awaited<ReturnType<typeof callModel>>;
-      try { res = await callModel(params, { job, step }); }
+      try { res = await rateGate(() => callModel(params, { job, step })); }
       catch (e) {
         const h = holdForError(e);
         if (!h || ++holds > 50) throw e;
@@ -147,10 +150,13 @@ export async function runJob(job: Job): Promise<void> {
         step--; continue; // retry this same step once the hold ends
       }
       callSucceeded();
+      const stoppedNow = (db.prepare("SELECT status FROM squads WHERE id = ?").get(job.squadId) as any)?.status === "stopped";
       const { cost } = record(job.squadId, job.taskId, agent.id, eff.model, res.usage);
       const said = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join(" ").slice(0, 200);
       emit(job.squadId, "model.call", agent.id, { model: eff.model, cost, usage: res.usage, stop: res.stop_reason, taskId: job.taskId, step, ms: Date.now() - t0, said });
       for (const b of res.content as any[]) if (b.type === "mcp_tool_use") emit(job.squadId, "mcp.call", agent.id, { server: b.server_name, tool: b.name, taskId: job.taskId });
+
+      if (stoppedNow || deletedSquads.has(job.squadId)) throw new SquadStopped(); // don't run tools after Stop
 
       if (res.stop_reason === "refusal") {
         emit(job.squadId, "post", agent.id, { text: "I can't help with this part. @Atlas please reassign.", mentions: ["atlas"] });
@@ -200,6 +206,7 @@ export async function runJob(job: Job): Promise<void> {
     }
   } catch (e) {
     if (e instanceof SquadDeleted || deletedSquads.has(job.squadId)) return;
+    if (e instanceof SquadStopped) { emit(job.squadId, "agent.stopped", agent.id, { reason: "stopped by you", taskId: job.taskId }); return; }
     const msg = e instanceof Anthropic.APIError ? `API error ${e.status}: ${e.message}` : (e as Error).message; // ProviderError messages already name the provider
     emit(job.squadId, "agent.error", agent.id, { error: msg });
     if (job.taskId && getTask(job.taskId)?.status !== "done") updateTask(job.taskId, { status: "failed" }, agent.id, msg);

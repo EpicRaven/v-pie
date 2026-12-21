@@ -27,7 +27,7 @@ export default function AgentsPage() {
     <div className="split" style={{ gridTemplateColumns: "minmax(0,1fr) 380px" }}>
       <div className="page"><div className="grid3">
         {list.map((a) => <AgentCard key={a.id} a={a} s={stats?.[a.id]} on={cur?.id === a.id} onClick={() => setSel(a.id)} />)}
-        <Link href="/agents/new/" className="card acard new"><div><b style={{ fontSize: 13.5 }}>+ Create agent</b><div className="hint" style={{ marginTop: 20 }}>or remix one of the defaults</div></div></Link>
+        <Link href="/agents/new/" className="card acard new"><div><b style={{ fontSize: "calc(13.5px * var(--fs, 1))" }}>+ Create agent</b><div className="hint" style={{ marginTop: 20 }}>or remix one of the defaults</div></div></Link>
       </div>
         {!list.length && <Empty title="No agents match">Try a different search.</Empty>}
       </div>
@@ -39,7 +39,7 @@ export default function AgentsPage() {
 function AgentCard({ a, s, on, onClick }: { a: Agent; s?: Stats[string]; on: boolean; onClick: () => void }) {
   return <div className={`card acard ${on ? "on" : ""}`} onClick={onClick}>
     <div className="row"><Avatar id={a.id} live={a.kind === "llm" || a.id === "hook" || a.id === "plug"} />
-      <div style={{ minWidth: 0 }}><b style={{ fontSize: 14 }}>{a.name}</b><div><span className={`chip ${a.id === "atlas" ? "c-acc" : ""}`}>{a.role}</span></div></div></div>
+      <div style={{ minWidth: 0 }}><b style={{ fontSize: "calc(14px * var(--fs, 1))" }}>{a.name}</b><div><span className={`chip ${a.id === "atlas" ? "c-acc" : ""}`}>{a.role}</span></div></div></div>
     <div className="d">{a.bio || a.prompt.slice(0, 110)}</div>
     <div className="f"><span><b>{s ? num(s.posts) : "—"}</b> posts</span><span>{modelLabel(a.model)}</span>{!a.builtin && <span className="chip c-out">custom · v{a.version ?? 1}</span>}</div>
   </div>;
@@ -61,13 +61,13 @@ function Profile({ a, s, onChanged, toast }: { a: Agent; s?: Stats[string]; onCh
     onChanged(); router.push(`/agents/new/?id=${r.id}`);
   };
   const remove = async () => { if (!confirm(`Delete ${a.name}?`)) return; await del(`/api/agents/${a.id}`); onChanged(); toast(`${a.name} deleted`); };
-  return <div className="profile" style={{ background: "#fff", borderLeft: "1px solid var(--line)" }}>
+  return <div className="profile" style={{ background: "var(--card)", borderLeft: "1px solid var(--line)" }}>
     <div className="cover" />
     <div style={{ padding: "0 22px 24px", marginTop: -42 }}>
       <Avatar id={a.id} size="lg" />
-      <div className="row" style={{ marginTop: 10 }}><b style={{ fontSize: 20, letterSpacing: -.3 }}>{a.name}</b><span className="chip">{a.role}</span></div>
-      <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>@{a.id} · {a.builtin ? "built-in" : `custom · v${a.version ?? 1}`} · in {s?.squads ?? 0} squad{s?.squads === 1 ? "" : "s"}{s?.mostTagged ? " · most tagged this week" : ""}</div>
-      <p className="ink2" style={{ fontSize: 13.5, lineHeight: 1.55, margin: "10px 0 14px" }}>{a.bio || a.prompt.slice(0, 220)}</p>
+      <div className="row" style={{ marginTop: 10 }}><b style={{ fontSize: "calc(20px * var(--fs, 1))", letterSpacing: -.3 }}>{a.name}</b><span className="chip">{a.role}</span></div>
+      <div className="muted" style={{ fontSize: "calc(12.5px * var(--fs, 1))", marginTop: 2 }}>@{a.id} · {a.builtin ? "built-in" : `custom · v${a.version ?? 1}`} · in {s?.squads ?? 0} squad{s?.squads === 1 ? "" : "s"}{s?.mostTagged ? " · most tagged this week" : ""}</div>
+      <p className="ink2" style={{ fontSize: "calc(13.5px * var(--fs, 1))", lineHeight: 1.55, margin: "10px 0 14px" }}>{a.bio || a.prompt.slice(0, 220)}</p>
       <div className="grid3" style={{ gap: 8 }}>{tiles.map(([v, l]) => <div key={l} className="stat"><b>{v}</b><span>{l}</span></div>)}</div>
       <div className="sec-t" style={{ marginTop: 18 }}>Tools it can use</div>
       <div className="picks">{tools.map((t) => <span key={t} className="chip c-out">{t}</span>)}</div>
@@ -90,7 +90,7 @@ function Profile({ a, s, onChanged, toast }: { a: Agent; s?: Stats[string]; onCh
         {!a.builtin && <button className="btn danger" onClick={remove}>Delete</button>}
       </div>
       {!!versions?.length && <><div className="sec-t" style={{ marginTop: 22 }}>Versions <span className="r">changes to behaviour create a new version</span></div>
-        <div className="card">{versions.slice(0, 6).map((v) => <div key={v.version} className="row" style={{ padding: "8px 12px", borderBottom: "1px solid var(--line2)", fontSize: 12.5 }}>
+        <div className="card">{versions.slice(0, 6).map((v) => <div key={v.version} className="row" style={{ padding: "8px 12px", borderBottom: "1px solid var(--line2)", fontSize: "calc(12.5px * var(--fs, 1))" }}>
           <b>v{v.version}</b><span className="muted">{modelLabel(v.agent.model)} · {since(v.ts)}</span>
           {v.version === (a.version ?? 1) ? <span className="chip c-green" style={{ marginLeft: "auto" }}>live</span>
             : <button className="btn sm" style={{ marginLeft: "auto" }} onClick={() => rollback(v.version)}>Roll back</button>}

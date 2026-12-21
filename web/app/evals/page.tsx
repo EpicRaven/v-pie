@@ -36,7 +36,7 @@ export default function EvalsPage() {
     <div className="page">
       <div className="grid4" style={{ marginBottom: 16 }}>
         {[["Task success (last 7d)", pct(t?.success)], ["Needed a human", pct(t?.neededHuman)], ["Avg cost / task", usd(t?.costPerTask ?? null)], ["Regressions flagged", String(t?.regressions ?? 0)]].map(([l, v]) =>
-          <div key={l} className="card pad"><div className="muted" style={{ fontSize: 12 }}>{l}</div><div style={{ fontSize: 24, fontWeight: 650, letterSpacing: -.5, marginTop: 4 }}>{v}</div></div>)}
+          <div key={l} className="card pad"><div className="muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>{l}</div><div style={{ fontSize: "calc(24px * var(--fs, 1))", fontWeight: 650, letterSpacing: -.5, marginTop: 4 }}>{v}</div></div>)}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.35fr) minmax(0,1fr)", gap: 16, alignItems: "start" }}>
         <div className="card" style={{ overflow: "hidden" }}><table className="tbl"><thead><tr><th>Agent</th><th>Suite</th><th>Version</th><th>Score</th><th>Δ</th><th>Trend</th><th /></tr></thead><tbody>
@@ -51,7 +51,7 @@ export default function EvalsPage() {
           </tr>)}</tbody></table></div>
 
         {cur && <div className="card pad">
-          <div className="row"><b style={{ fontSize: 14.5 }}>{cur.name} v{cur.testedVersion ?? cur.version}{cur.previousVersion !== null ? ` vs v${cur.previousVersion}` : ""}</b>
+          <div className="row"><b style={{ fontSize: "calc(14.5px * var(--fs, 1))" }}>{cur.name} v{cur.testedVersion ?? cur.version}{cur.previousVersion !== null ? ` vs v${cur.previousVersion}` : ""}</b>
             {cur.regression ? <span className="chip c-red" style={{ marginLeft: "auto" }}>regressed</span> : cur.delta !== null && <span className="chip c-green" style={{ marginLeft: "auto" }}>no regression</span>}</div>
           {cur.previous && cur.latest ? <>
             {prevPrompt !== undefined && curPrompt !== undefined && prevPrompt !== curPrompt && <div className="hint" style={{ margin: "6px 0 10px" }}>Prompt changed between versions.</div>}
@@ -70,14 +70,14 @@ export default function EvalsPage() {
           {!!cur.versions.length && <div className="hint" style={{ marginTop: 12 }}>Versions: {cur.versions.map((v) => `v${v.version} (${modelLabel(v.model)})`).join(" · ")}</div>}
         </div>}
       </div>
-      <div className="card pad" style={{ marginTop: 16, fontSize: 12.5, lineHeight: 1.55 }}><b>How it works:</b> each case is a real task run in its own eval squad against the agent's current version. Checks look at the result: did the task finish, does a file exist or contain text, does a command pass. Eval squads never ask you anything and never show up in your feed or inbox.
+      <div className="card pad" style={{ marginTop: 16, fontSize: "calc(12.5px * var(--fs, 1))", lineHeight: 1.55 }}><b>How it works:</b> each case is a real task run in its own eval squad against the agent's current version. Checks look at the result: did the task finish, does a file exist or contain text, does a command pass. Eval squads never ask you anything and never show up in your feed or inbox.
         {!!data?.cases.length && <span className="muted"> {data.cases.length} cases in the suite.</span>}</div>
       {!rows.length && <Empty title="No agents to evaluate" />}
     </div>
     {adding && <AddCase onClose={() => setAdding(false)} cases={data?.cases ?? []} onSaved={() => { reload(); }} />}
     {failing && cur && <Modal wide title={`${cur.name} · last results`} onClose={() => setFailing(false)}>
       {cur.lastChecks.map((c, i) => <div key={i} style={{ padding: "8px 0", borderBottom: "1px solid var(--line2)" }}>
-        <div className="row"><b style={{ fontSize: 13 }}>{c.case}</b><span className={`chip ${c.score >= 1 ? "c-green" : c.score > 0 ? "c-amber" : "c-red"}`} style={{ marginLeft: "auto" }}>{pct(c.score)}</span></div>
+        <div className="row"><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{c.case}</b><span className={`chip ${c.score >= 1 ? "c-green" : c.score > 0 ? "c-amber" : "c-red"}`} style={{ marginLeft: "auto" }}>{pct(c.score)}</span></div>
         <div className="picks" style={{ marginTop: 6 }}>{c.checks.map((k, j) => <span key={j} className={`chip ${k.pass ? "c-green" : "c-red"}`}>{k.pass ? "✓" : "✕"} {k.label}</span>)}</div></div>)}
     </Modal>}
   </>;
@@ -111,7 +111,7 @@ function AddCase({ onClose, onSaved, cases }: { onClose: () => void; onSaved: ()
       </div>
       <div>
         <div className="sec-t">In the suite · {cases.length}</div>
-        <div style={{ maxHeight: 380, overflowY: "auto" }}>{cases.map((c) => <div key={c.id} className="row" style={{ padding: "7px 0", borderBottom: "1px solid var(--line2)", fontSize: 12.5 }}>
+        <div style={{ maxHeight: 380, overflowY: "auto" }}>{cases.map((c) => <div key={c.id} className="row" style={{ padding: "7px 0", borderBottom: "1px solid var(--line2)", fontSize: "calc(12.5px * var(--fs, 1))" }}>
           <Avatar id={c.agent} size="xs" /><div style={{ flex: 1, minWidth: 0 }}><b>{c.title}</b><div className="hint">{name(c.agent)} · {c.checks.length} checks</div></div>
           <button className="btn sm ghost danger" onClick={async () => { await del(`/api/evals/cases/${c.id}`); onSaved(); }}>Remove</button></div>)}</div>
       </div>

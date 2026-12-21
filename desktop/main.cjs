@@ -149,10 +149,23 @@ function createWindow() {
   });
   harden(win.webContents);
   win.webContents.setUserAgent(`${win.webContents.getUserAgent()} VPieDesktop/${app.getVersion()}`);
+  // Follow the app's light/dark setting: the page sets <meta name="theme-color"> to its top bar colour.
+  win.webContents.on("did-change-theme-color", (_e, color) => {
+    const c = typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color : "#FFFFFF";
+    const dark = parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) < 384;
+    try { win.setTitleBarOverlay({ color: c, symbolColor: dark ? "#B3B3BD" : "#52525B", height: 58 }); win.setBackgroundColor(dark ? "#15171C" : "#FAFAFA"); } catch {}
+  });
   win.once("ready-to-show", () => win.show());
   win.on("closed", () => { win = null; });
   win.loadURL(LOADING);
   return win;
+}
+
+function zoom(dir) {
+  if (!win) return;
+  win.webContents.executeJavaScript(`window.__vpieZoom ? (window.__vpieZoom(${dir}), true) : false`).then((ok) => {
+    if (!ok) win.webContents.setZoomLevel(dir === 0 ? 0 : win.webContents.getZoomLevel() + dir * 0.5); // loading screen
+  }).catch(() => {});
 }
 
 function buildMenu() {
@@ -163,7 +176,11 @@ function buildMenu() {
       { label: "Show engine log", click: () => shell.openPath(path.join(DATA, "server.log")) },
       { type: "separator" }, { role: "quit" } ] },
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-    { label: "View", submenu: [{ role: "reload" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
+    { label: "View", submenu: [{ role: "reload" }, { type: "separator" }, // Zoom goes through the app's own Display setting so the menu, Ctrl +/−/0 and Settings agree.
+      { label: "Actual size", accelerator: "CmdOrCtrl+0", click: () => zoom(0) },
+      { label: "Zoom in", accelerator: "CmdOrCtrl+=", click: () => zoom(1) },
+      { label: "Zoom in ", accelerator: "CmdOrCtrl+Plus", visible: false, click: () => zoom(1) },
+      { label: "Zoom out", accelerator: "CmdOrCtrl+-", click: () => zoom(-1) },
       { type: "separator" }, { role: "togglefullscreen" }, { role: "toggleDevTools" }] },
     { label: "Help", submenu: [{ label: "About V-Pie", click: () => dialog.showMessageBox({ type: "info", title: "About V-Pie",
       message: `V-Pie ${app.getVersion()}`, detail: `Agent squads that build together.\nEngine: ${base ?? "not running"}\nData: ${DATA}` }) }] },

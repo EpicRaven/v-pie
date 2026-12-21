@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Graph, useHandoffs, useLanes } from "@/components/Graph";
 import { InboxActions } from "@/components/InboxActions";
 import { ago, Avatar, Bar, Empty, Icon, Rich, StatusChip, Top, usd, useNames } from "@/components/ui";
@@ -8,6 +8,7 @@ import { post, previewUrl, type InboxItem, type Task, type VEvent } from "@/lib/
 import { useSquad, useTick } from "@/lib/live";
 import { useStore } from "@/lib/store";
 import { REACTIONS } from "@/lib/mood";
+import { StopButton, useHalt } from "@/components/StopButton";
 
 const IMG = /\.(svg|png|jpe?g|gif|webp)$/i;
 const EXAMPLES = [
@@ -37,13 +38,14 @@ export default function FeedPage() {
   const root = tasks.find((t) => !t.parentId);
   const subs = tasks.filter((t) => t.parentId);
   const active = lanes.filter((l) => l.state === "working" || l.state === "waiting").map((l) => l.id);
-  const status = !squad ? null : squad.paused ? "paused" : squad.status === "done" ? "done" : subs.some((t) => t.status === "blocked") ? "needs you" : "building";
+  const status = !squad ? null : squad.status === "stopped" ? "stopped" : squad.paused ? "paused" : squad.status === "done" ? "done" : subs.some((t) => t.status === "blocked") ? "needs you" : "building";
   const elapsed = squad ? Date.now() - squad.created_at : 0;
   const p = root?.progress ?? 0;
   const eta = squad?.status !== "done" && p > 4 ? Math.round((elapsed * (100 - p)) / p / 60000) : null;
   const shared = events.filter((e) => e.type === "resource.shared").slice(-5).reverse();
 
   const items = useMemo(() => buildFeed(events, tasks, inbox), [events, tasks, inbox]);
+  const halted = useHalt(squad?.status);
   const shown = q ? items.filter((it) => it.text.toLowerCase().includes(q.toLowerCase())) : items;
 
   return <>
@@ -53,28 +55,29 @@ export default function FeedPage() {
     </>}>
       <input className="search" placeholder="Search posts, agents, files…" value={q} onChange={(e) => setQ(e.target.value)} />
       {active.length > 0 && <div className="stack">{active.slice(0, 5).map((a) => <Avatar key={a} id={a} size="sm" live />)}</div>}
+      <StopButton squad={squad} />
       {squad && <button className="btn sm ghost danger icon-btn" title={squad.status === "done" ? "Delete this task" : "Stop and delete this task"} onClick={() => deleteSquad(squad)}>
         <Icon name="trash" size={14} /> Delete</button>}
     </Top>
-    <div className="feedwrap">
+    <div className={`feedwrap ${halted ? "halting" : ""} ${squad?.status === "stopped" ? "is-stopped" : ""}`}>
       <section className="feed">
-        <Composer squadId={squadId} running={!!squad && squad.status !== "done"} onNew={(id) => setSquadId(id)} />
+        <Composer squadId={squadId} running={!!squad && squad.status !== "done" && squad.status !== "stopped"} stopped={squad?.status === "stopped"} onNew={(id) => setSquadId(id)} />
         {!squadId && <div className="card pad"><Empty title="Drop a task to start a squad">
           <div style={{ margin: "6px 0 14px" }}>Atlas breaks it down, the squad claims the pieces and you watch it build here.</div>
           <div className="col" style={{ gap: 8, alignItems: "center" }}>{EXAMPLES.map((x) => <ExampleButton key={x} text={x} onNew={setSquadId} />)}</div>
         </Empty></div>}
-        {!q && squad && <Launch events={events} lanes={lanes} done={squad.status === "done"} />}
+        {!q && squad && <Launch events={events} lanes={lanes} done={squad.status === "done" || squad.status === "stopped"} />}
         {!q && <WorkingNow lanes={lanes} name={name} />}
         {shown.map((it) => <div key={it.key} className="rise">{it.node}</div>)}
         {squadId && !items.length && <div className="card pad"><Empty title="Loading the squad…" /></div>}
       </section>
       <aside className="side">
         <h3><span className={`live-dot ${status === "building" ? "" : "idle"}`} />Live build
-          <span className="muted" style={{ fontWeight: 600, fontSize: 12, marginLeft: "auto" }}>{Math.round(p)}%{eta !== null ? ` · ETA ${eta < 1 ? "<1" : eta} min` : squad?.status === "done" ? " · finished" : ""}</span></h3>
+          <span className="muted" style={{ fontWeight: 600, fontSize: "calc(12px * var(--fs, 1))", marginLeft: "auto" }}>{Math.round(p)}%{squad?.status === "stopped" ? " · stopped" : eta !== null ? ` · ETA ${eta < 1 ? "<1" : eta} min` : squad?.status === "done" ? " · finished" : ""}</span></h3>
         <Bar value={p} tone={squad?.status === "done" ? "green" : ""} />
         {squadId ? <Graph lanes={lanes} handoffs={handoffs} /> : <div className="graph" style={{ height: 200, display: "grid", placeItems: "center" }}><span className="muted">The squad appears here when you drop a task</span></div>}
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <b style={{ fontSize: 13.5 }}>Lanes</b>
+          <b style={{ fontSize: "calc(13.5px * var(--fs, 1))" }}>Lanes</b>
           {squadId && <Link href="/build/" className="btn sm ghost">Open Live Build <Icon name="arrow" size={13} /></Link>}
         </div>
         {lanes.filter((l) => l.id !== "atlas" && (l.tasks.length || l.state !== "idle")).map((l) => <div key={l.id} className={`lane clickable ${l.state}`} role="button" tabIndex={0} onClick={() => openAgent(l.id)} title="Activity and options">
@@ -84,7 +87,7 @@ export default function FeedPage() {
           <div className="pct">{Math.round(l.progress)}%</div>
         </div>)}
         {!lanes.some((l) => l.tasks.length) && <div className="hint">No lanes yet.</div>}
-        <b style={{ fontSize: 13.5, marginTop: 4 }}>Shared resources</b>
+        <b style={{ fontSize: "calc(13.5px * var(--fs, 1))", marginTop: 4 }}>Shared resources</b>
         {shared.length ? shared.map((e) => <a key={e.id} className="res" href={previewUrl(e.squadId, e.data.path)} target="_blank" rel="noreferrer">
           <Avatar id={e.actor} size="xs" /><Icon name="arrow" size={12} />{(e.data.to ?? []).length ? (e.data.to as string[]).map((t) => <Avatar key={t} id={t} size="xs" />) : <span>all</span>}
           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>{name(e.actor)}</b> shared <span className="mono">{e.data.path}</span></span>
@@ -112,6 +115,20 @@ function Launch({ events, lanes, done }: { events: VEvent[]; lanes: ReturnType<t
   </div>;
 }
 
+/** Stop, shown in the feed: each agent powers down in turn. */
+function StoppedCard({ e }: { e: VEvent }) {
+  const name = useNames();
+  const agents: string[] = (e.data.agents ?? []).filter((a: string) => a !== "you");
+  return <div className="card stopped-card">
+    <div className="stop-orb"><span className="stop-sq" /><i /><i /></div>
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <b>You stopped the squad</b>
+      <div className="hint">{e.data.tasks ? `${e.data.tasks} unfinished task${e.data.tasks > 1 ? "s" : ""} stopped` : "Nothing was mid-task"}{e.data.dropped ? ` · ${e.data.dropped} queued job${e.data.dropped > 1 ? "s" : ""} dropped` : ""} · files and feed kept · {ago(e.ts)}</div>
+      {agents.length > 0 && <div className="pd-row">{agents.map((a, i) => <span key={a} className="pd-av" style={{ animationDelay: `${200 + i * 140}ms` }} title={`${name(a)} stopped`}><Avatar id={a} size="sm" /></span>)}</div>}
+    </div>
+  </div>;
+}
+
 const Dots = () => <span className="dots" aria-label="working"><i /><i /><i /></span>;
 
 /** Who is busy right now, pinned above the feed while the squad runs. */
@@ -135,7 +152,7 @@ function ExampleButton({ text, onNew }: { text: string; onNew: (id: string) => v
     onClick={async () => { setBusy(true); const r = await post("/api/tasks", { text }); onNew(r.squadId); }}>{text}</button>;
 }
 
-function Composer({ squadId, running, onNew }: { squadId: string | null; running: boolean; onNew: (id: string) => void }) {
+function Composer({ squadId, running, stopped, onNew }: { squadId: string | null; running: boolean; stopped?: boolean; onNew: (id: string) => void }) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"post" | "task">("post");
   const [busy, setBusy] = useState(false);
@@ -194,10 +211,10 @@ function Composer({ squadId, running, onNew }: { squadId: string | null; running
       {asTask && staged.length > 0 && <div className="att">{staged.map((f) => <span key={f.name} className="att-chip"><Icon name="file" size={12} />{f.name}
         <button aria-label={`Remove ${f.name}`} onClick={() => setStaged((c) => c.filter((x) => x !== f))}>×</button></span>)}</div>}
       {err && <div className="err-box" style={{ marginTop: 6 }}>{err}</div>}
-      {squadId && <div className="row" style={{ gap: 6, marginTop: 6 }}>
+      {squadId && <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
         <div className="seg"><button className={mode === "post" ? "on" : ""} onClick={() => setMode("post")}>Message this squad</button>
           <button className={mode === "task" ? "on" : ""} onClick={() => setMode("task")}>New task</button></div>
-        {!running && mode === "post" && <span className="hint">This squad finished. Tagging an agent wakes it up.</span>}
+        {!running && mode === "post" && <span className="hint" style={{ flex: "1 1 220px", minWidth: 0 }}>{stopped ? "You stopped this squad. Tagging an agent (or Restart) wakes it up." : "This squad finished. Tagging an agent wakes it up."}</span>}
       </div>}
     </div>
     <div className="acts2">
@@ -233,6 +250,8 @@ function buildFeed(events: VEvent[], tasks: Task[], inbox: Map<string, InboxItem
       flush(); out.push({ key: `i${e.id}`, text: `${d.item.title} ${JSON.stringify(d.item.detail)}`, node: <AskCard item={inbox.get(d.item.id) ?? d.item} events={events} /> });
     } else if (e.type === "tool.finished" && !d.cached) {
       flush(); out.push({ key: `t${e.id}`, text: `hook ${d.command}`, node: <HookCard e={e} /> });
+    } else if (e.type === "squad.stopped") {
+      flush(); out.push({ key: `st${e.id}`, text: "stopped", node: <StoppedCard e={e} /> });
     } else if (e.type === "squad.done") {
       flush(); out.push({ key: `d${e.id}`, text: "done finished", node: <DoneCard e={e} /> });
     } else if (["task.updated", "file.written", "review.comment", "memory.added", "connection.granted", "checkpoint.created", "skill.used", "tool.blocked",
@@ -324,7 +343,7 @@ function ShareCard({ e }: { e: VEvent }) {
       {e.data.note && <Rich text={e.data.note} />}
       <div className="shot">
         {IMG.test(e.data.path) && !gone ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={e.data.path} onError={() => setGone(true)} /></a>
-          : <div style={{ width: 64, height: 64, borderRadius: 10, background: "#fff", border: "1px solid var(--line)", display: "grid", placeItems: "center", color: "var(--ink3)" }}><Icon name="file" size={26} /></div>}
+          : <div style={{ width: 64, height: 64, borderRadius: 10, background: "var(--card)", border: "1px solid var(--line)", display: "grid", placeItems: "center", color: "var(--ink3)" }}><Icon name="file" size={26} /></div>}
         <div className="meta"><b style={{ color: "var(--ink)" }} className="mono">{e.data.path.split("/").pop()}</b><br />
           <span className="mono muted">{e.data.path}</span><br />{gone ? "No longer in the workspace (a checkpoint was restored or the file was removed)" : e.data.bytes ? `${(e.data.bytes / 1024).toFixed(1)} KB` : ""}<br />
           {!gone && <a className="btn sm" style={{ marginTop: 6 }} href={url} target="_blank" rel="noreferrer"><Icon name="external" size={12} />Open</a>}</div>
@@ -365,7 +384,7 @@ function AskCard({ item, events }: { item: InboxItem; events: VEvent[] }) {
 
 function DoneCard({ e }: { e: VEvent }) {
   const fresh = Date.now() - e.ts < 15_000;
-  return <div className="card post done-card" style={{ borderColor: "#BBF7D0", background: "#FBFEFC" }}>
+  return <div className="card post done-card">
     {fresh && <Confetti />}
     <PostHead actor="atlas" sub="the squad finished" ts={e.ts} />
     <div className="pb">Every task is done. Review the changes, then approve them or ask for fixes.

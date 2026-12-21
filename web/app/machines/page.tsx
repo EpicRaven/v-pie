@@ -28,7 +28,7 @@ function TrustStep({ m, onDone }: { m: Machine; onDone: () => void }) {
     {m.publicKey && <div className="mstep">
       <b>1 · Let V-Pie's key in</b>
       <div className="hint">On {m.host}, as <span className="mono">{m.user}</span>, run this once. It adds V-Pie's public key to <span className="mono">~/.ssh/authorized_keys</span>. The private key never leaves V-Pie and is stored encrypted.</div>
-      <div className="code" style={{ fontSize: 11.5, wordBreak: "break-all", whiteSpace: "pre-wrap" }}>{`mkdir -p ~/.ssh && echo '${m.publicKey}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`}</div>
+      <div className="code" style={{ fontSize: "calc(11.5px * var(--fs, 1))", wordBreak: "break-all", whiteSpace: "pre-wrap" }}>{`mkdir -p ~/.ssh && echo '${m.publicKey}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`}</div>
       <div><button className="btn sm" onClick={() => copy(`mkdir -p ~/.ssh && echo '${m.publicKey}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`, toast)}>Copy command</button></div>
     </div>}
     <div className="mstep">
@@ -37,7 +37,7 @@ function TrustStep({ m, onDone }: { m: Machine; onDone: () => void }) {
       {probe?.error && <div className="err-box">{probe.error}</div>}
       {probe?.fingerprint && !probe.trusted && <>
         <div className="hint">The machine presented this host key. To confirm it's really your machine, run <span className="mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span> on it and compare.</div>
-        <div className="code mono" style={{ fontSize: 12 }}>{probe.fingerprint}</div>
+        <div className="code mono" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>{probe.fingerprint}</div>
         <div className="row" style={{ gap: 6 }}><button className="btn pri sm" disabled={busy} onClick={trust}>It matches, trust it</button><button className="btn sm ghost" onClick={() => setProbe(null)}>Not now</button></div>
       </>}
       {probe?.trusted && <div className="hint"><span style={{ color: "var(--green)" }}>✓</span> Connected{probe.os ? ` · ${probe.os}` : ""}</div>}
@@ -82,7 +82,7 @@ function AddMachine({ onClose, onSaved, existing }: { onClose: () => void; onSav
         <div className="seg" style={{ marginBottom: 8 }}><button type="button" className={f.keyHow === "generate" ? "on" : ""} onClick={() => set({ keyHow: "generate" })}>Generate a key for V-Pie</button>
           <button type="button" className={f.keyHow === "paste" ? "on" : ""} onClick={() => set({ keyHow: "paste" })}>Paste a private key</button></div>
         {f.keyHow === "generate" ? <div className="hint">V-Pie creates its own ed25519 key. You'll add one line to the machine next.{existing?.auth === "key" && existing.hasSecret ? " The current key is kept." : ""}</div>
-          : <><textarea className="ta mono" rows={5} style={{ fontSize: 11.5 }} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" value={f.privateKey} onChange={(e) => set({ privateKey: e.target.value })} />
+          : <><textarea className="ta mono" rows={5} style={{ fontSize: "calc(11.5px * var(--fs, 1))" }} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" value={f.privateKey} onChange={(e) => set({ privateKey: e.target.value })} />
             <input className="in" type="password" style={{ marginTop: 6 }} placeholder="Passphrase (if the key has one)" value={f.passphrase} onChange={(e) => set({ passphrase: e.target.value })} /></>}
       </div>}
       {f.auth === "password" && <div className="field"><input className="in" type="password" placeholder={existing?.hasSecret ? "Leave empty to keep the saved password" : "Password"} value={f.password} onChange={(e) => set({ password: e.target.value })} /></div>}
@@ -118,14 +118,14 @@ export default function MachinesPage() {
         {data?.map((m) => <div key={m.id} className="card pad mcard">
           <div className="row" style={{ gap: 10 }}>
             <span className={`dot ${m.hostKey && !m.lastError ? "" : m.lastError ? "bad" : "off"}`} style={m.lastError ? { background: "var(--red)" } : undefined} />
-            <b style={{ fontSize: 14.5 }}>{m.label}</b><span className="mono muted" style={{ fontSize: 12 }}>{m.auth === "local" ? `${m.user} · runs directly, no SSH` : `${m.user}@${m.host}${m.port !== 22 ? `:${m.port}` : ""}`}</span>
+            <b style={{ fontSize: "calc(14.5px * var(--fs, 1))" }}>{m.label}</b><span className="mono muted" style={{ fontSize: "calc(12px * var(--fs, 1))" }}>{m.auth === "local" ? `${m.user} · runs directly, no SSH` : `${m.user}@${m.host}${m.port !== 22 ? `:${m.port}` : ""}`}</span>
             <span className="chip" style={{ marginLeft: "auto" }}>{m.id}</span>
           </div>
           <div className="hint">{!m.hostKey ? "Not trusted yet: check the connection and confirm its host key." : m.lastError ? `Last attempt failed: ${m.lastError}` : `${m.os ?? "Connected"}${m.lastSeen ? ` · seen ${since(m.lastSeen)}` : ""}`}
             {" · "}{m.auth === "local" ? "this computer" : m.auth === "key" ? "SSH key" : m.auth === "password" ? "password" : "SSH agent"}{m.hostKey && m.auth !== "local" && <> · <span className="mono">{m.hostKey.slice(0, 22)}…</span></>}</div>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             <div className="seg">{MODES.map(([v, t, h]) => <button key={v} title={h} className={m.mode === v ? `on ${v === "ask" ? "ask" : ""}` : ""} onClick={async () => { await patch(`/api/machines/${m.id}`, { mode: v }); reload(); }}>{t}</button>)}</div>
-            <span className="row" style={{ gap: 7, fontSize: 12.5 }} title="Off: only automations you pick can use it"><Toggle on={m.everywhere} label="Any squad" onChange={async (v) => { await patch(`/api/machines/${m.id}`, { everywhere: v }); reload(); toast(v ? `Every squad can now ask to use ${m.label}` : `Only automations you pick can use ${m.label}`); }} />Any squad</span>
+            <span className="row" style={{ gap: 7, fontSize: "calc(12.5px * var(--fs, 1))" }} title="Off: only automations you pick can use it"><Toggle on={m.everywhere} label="Any squad" onChange={async (v) => { await patch(`/api/machines/${m.id}`, { everywhere: v }); reload(); toast(v ? `Every squad can now ask to use ${m.label}` : `Only automations you pick can use ${m.label}`); }} />Any squad</span>
             <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
               {m.auth === "local" ? <button className="btn sm" onClick={async () => { const p = await post<Probe>(`/api/machines/${m.id}/probe`); reload(); toast(p.error ? `Problem: ${p.error}` : `Working · ${p.os ?? ""}`); }}>Check</button>
                 : <button className="btn sm" onClick={() => setChecking(m)}>{m.hostKey ? "Check connection" : "Connect"}</button>}

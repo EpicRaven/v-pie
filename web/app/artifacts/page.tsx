@@ -90,7 +90,7 @@ function Preview({ squadId, path, by, shared, name }: { squadId: string; path: s
   }, [url, k, path]);
   return <div className="card art-pv">
     <div className="art-pv-h">
-      <div style={{ minWidth: 0 }}><b className="mono" style={{ fontSize: 13 }}>{path}</b>
+      <div style={{ minWidth: 0 }}><b className="mono" style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{path}</b>
         <div className="hint">{by ? <>Last written by {name(by)}</> : "In the workspace"}{shared ? " · shared with the squad" : ""}</div></div>
       <div className="row" style={{ gap: 6 }}>
         <button className="btn sm" onClick={() => navigator.clipboard?.writeText(path)}>Copy path</button>

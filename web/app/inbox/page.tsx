@@ -71,29 +71,29 @@ function Detail({ item, onOpen }: { item: InboxItem; onOpen: () => void }) {
     <div className="row" style={{ alignItems: "flex-start" }}>
       <Avatar id={who} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 16, fontWeight: 650 }}>{item.kind === "approval" ? (d.command ? `Run ${d.command}${d.machine ? ` on ${d.machineLabel ?? d.machine}` : ""}` : `Write ${d.path}`) : item.title}</div>
-        <div className="muted" style={{ fontSize: 12.5 }}>Requested by {name(who)}{item.kind === "approval" ? " via Hook" : item.kind === "connection" ? " via Plug" : ""} · {item.squadTitle} · {since(item.ts)}</div>
+        <div style={{ fontSize: "calc(16px * var(--fs, 1))", fontWeight: 650 }}>{item.kind === "approval" ? (d.command ? `Run ${d.command}${d.machine ? ` on ${d.machineLabel ?? d.machine}` : ""}` : `Write ${d.path}`) : item.title}</div>
+        <div className="muted" style={{ fontSize: "calc(12.5px * var(--fs, 1))" }}>Requested by {name(who)}{item.kind === "approval" ? " via Hook" : item.kind === "connection" ? " via Plug" : ""} · {item.squadTitle} · {since(item.ts)}</div>
       </div>
       {item.kind === "approval" && risk(item.risk)}
     </div>
     {d.command && <div className="code" style={{ marginTop: 14 }}>{d.target && <span className="k">{d.target} </span>}<span className="k">$</span> {d.command}</div>}
     {(item.kind === "approval" || item.kind === "budget") && <div className="grid2" style={{ marginTop: 14 }}>
       <div className="card pad"><div className="sec-t">Why it's flagged</div>
-        <ul style={{ paddingLeft: 16, fontSize: 12.5, lineHeight: 1.7 }}>
+        <ul style={{ paddingLeft: 16, fontSize: "calc(12.5px * var(--fs, 1))", lineHeight: 1.7 }}>
           {item.kind === "budget" ? <li>{d.reason}</li> : <>
             <li>{d.policyReason}</li>
             {d.category && CATEGORY[d.category] && <li>Governance → <b>{CATEGORY[d.category]}</b> is set to <b>Ask</b></li>}
             <li>Only {name(item.agent)}'s lane is paused while it waits</li></>}
         </ul></div>
       <div className="card pad"><div className="sec-t">What the agent said</div>
-        <div style={{ fontSize: 12.5 }} className="ink2">{d.reason ? `“${d.reason}”` : item.kind === "budget" ? "Ledger paused this agent before its next model call." : "No reason given."}</div></div>
+        <div style={{ fontSize: "calc(12.5px * var(--fs, 1))" }} className="ink2">{d.reason ? `“${d.reason}”` : item.kind === "budget" ? "Ledger paused this agent before its next model call." : "No reason given."}</div></div>
     </div>}
     {d.path && d.after !== undefined && <div className="card" style={{ marginTop: 14, overflow: "hidden" }}>
       <div className="sec-t" style={{ padding: "12px 14px 0" }}>Diff preview <span className="muted mono" style={{ fontWeight: 500 }}>{d.path}</span></div>
-      <div className="mono" style={{ fontSize: 12.5, marginTop: 8 }}><DiffView lines={diff(d.before ?? "", d.after ?? "")} /></div></div>}
+      <div className="mono" style={{ fontSize: "calc(12.5px * var(--fs, 1))", marginTop: 8 }}><DiffView lines={diff(d.before ?? "", d.after ?? "")} /></div></div>}
     {item.kind === "connection" && <div className="card pad" style={{ marginTop: 14 }}>
-      <div className="ink2" style={{ fontSize: 13 }}><b>Why:</b> {d.reason} <br /><b>Capability:</b> {d.capability}</div></div>}
-    {item.kind === "question" && <div className="card pad" style={{ marginTop: 14, fontSize: 14 }}>{item.title}</div>}
+      <div className="ink2" style={{ fontSize: "calc(13px * var(--fs, 1))" }}><b>Why:</b> {d.reason} <br /><b>Capability:</b> {d.capability}</div></div>}
+    {item.kind === "question" && <div className="card pad" style={{ marginTop: 14, fontSize: "calc(14px * var(--fs, 1))" }}>{item.title}</div>}
     <div className="card pad" style={{ marginTop: 14 }}><InboxActions item={item} full /></div>
     <div className="hint" style={{ marginTop: 10 }}>Only this agent's lane is paused while it waits. The rest of the squad keeps working. Decisions are recorded in the audit log.
       {" "}<Link href="/" className="tag" onClick={onOpen}>Open the squad →</Link></div>

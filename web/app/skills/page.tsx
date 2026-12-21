@@ -87,7 +87,7 @@ export default function SkillsPage() {
           <div className="skx-feat">{featured.map((s) => <button key={s.id} className="skx-fc" onClick={() => setOpen({ id: s.id, installed: s.installed })}>
             <span className="skx-ic" style={tint(s.plugin ?? s.name)}>{(s.plugin ?? s.name).replace(/^.*:/, "")[0]?.toUpperCase()}</span>
             <b>{s.name.replace(/^.*:/, "")}</b>
-            <span className="muted" style={{ fontSize: 11.5 }}>{s.plugin ? `${s.plugin} plugin` : s.repo}</span>
+            <span className="muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))" }}>{s.plugin ? `${s.plugin} plugin` : s.repo}</span>
             <span className="d">{s.description}</span>
             {s.installed ? <span className="chip c-green" style={{ alignSelf: "flex-start" }}>Installed</span> : <span className="skx-go">Preview →</span>}
           </button>)}</div>
@@ -136,7 +136,7 @@ function InstalledList({ items, onOpen, reload }: { items: Installed[]; onOpen: 
   return <div className="card"><table className="tbl"><thead><tr><th>Skill</th><th>Source</th><th>Files</th><th>Attached to</th><th>Installed</th><th /></tr></thead><tbody>
     {items.map((s) => <tr key={s.id} className="click" onClick={() => onOpen(s.id)}>
       <td><b>{s.name}</b><div className="hint" style={{ maxWidth: 380, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.description}</div></td>
-      <td className="mono" style={{ fontSize: 11.5 }}>{s.repo}<div className="muted">@{s.sha?.slice(0, 7)}</div></td>
+      <td className="mono" style={{ fontSize: "calc(11.5px * var(--fs, 1))" }}>{s.repo}<div className="muted">@{s.sha?.slice(0, 7)}</div></td>
       <td>{s.files.length}</td>
       <td>{s.agents.length ? <div className="stack">{s.agents.map((a) => <Avatar key={a} id={a} size="xs" />)}</div> : <span className="muted">No agents</span>}</td>
       <td className="muted">{new Date(s.installedAt).toLocaleDateString()}</td>
@@ -162,7 +162,7 @@ function SkillModal({ id, installed, forAgent, onClose, onChanged }: { id: strin
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const [repo, sub] = [id.split("/").slice(0, 2).join("/"), id.split("/").slice(2).join("/")];
-  return <Modal wide title={<span>{p?.name ?? sub} <span className="muted mono" style={{ fontSize: 12, fontWeight: 500 }}>{repo}</span></span>} onClose={onClose}
+  return <Modal wide title={<span>{p?.name ?? sub} <span className="muted mono" style={{ fontSize: "calc(12px * var(--fs, 1))", fontWeight: 500 }}>{repo}</span></span>} onClose={onClose}
     foot={<><a className="btn" href={`https://github.com/${repo}`} target="_blank" rel="noreferrer">View repo</a>
       <span style={{ flex: 1 }} />
       <button className="btn" onClick={onClose}>Close</button>
@@ -171,12 +171,12 @@ function SkillModal({ id, installed, forAgent, onClose, onChanged }: { id: strin
       <div>
         <div className="hint" style={{ marginBottom: 8 }}>SKILL.md, fetched from GitHub just now. This is what an agent reads when it loads the skill.</div>
         {err && <div className="err-box">{err}</div>}
-        <div className="code" style={{ maxHeight: 460, overflowY: "auto", fontSize: 12 }}>{p ? p.md : err ? "" : "Fetching…"}</div>
+        <div className="code" style={{ maxHeight: 460, overflowY: "auto", fontSize: "calc(12px * var(--fs, 1))" }}>{p ? p.md : err ? "" : "Fetching…"}</div>
       </div>
       <div>
         <div className="sec-t">Give it to</div>
-        <div className="col" style={{ gap: 6 }}>{llm.map((a) => <label key={a.id} className="row" style={{ cursor: "pointer", fontSize: 13 }}>
-          <input type="checkbox" checked={pick.includes(a.id)} onChange={() => flip(a.id)} /><Avatar id={a.id} size="xs" />{a.name}<span className="muted" style={{ fontSize: 11.5 }}>{a.role}</span></label>)}</div>
+        <div className="col" style={{ gap: 6 }}>{llm.map((a) => <label key={a.id} className="row" style={{ cursor: "pointer", fontSize: "calc(13px * var(--fs, 1))" }}>
+          <input type="checkbox" checked={pick.includes(a.id)} onChange={() => flip(a.id)} /><Avatar id={a.id} size="xs" />{a.name}<span className="muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))" }}>{a.role}</span></label>)}</div>
         <div className="hint" style={{ marginTop: 14 }}>Agents see only the name and description until they call <span className="mono">use_skill</span>, so an attached skill adds a few tokens per turn, not the whole file.</div>
         {installed && <div className="hint" style={{ marginTop: 10 }}>Installed {new Date(installed.installedAt).toLocaleDateString()} at commit <span className="mono">{installed.sha?.slice(0, 7)}</span> · {installed.files.length} files.</div>}
       </div>

@@ -74,16 +74,16 @@ export function ConnectModal({ server, onClose, onDone }: { server: McpServer; o
   return <Modal title={<span className="row" style={{ gap: 10 }}><ServiceTile name={server.connName} /> {server.name}</span>} onClose={onClose}
     foot={<><span className="hint" style={{ flex: 1 }}>{server.sources.map((s) => SOURCE_LABEL[s]).join(" · ")}</span>
       {server.website && <a className="btn" href={server.website} target="_blank" rel="noreferrer">Website</a>}<button className="btn" onClick={onClose}>Close</button></>}>
-    <div style={{ fontSize: 13.5, lineHeight: 1.55 }}>{server.description}</div>
+    <div style={{ fontSize: "calc(13.5px * var(--fs, 1))", lineHeight: 1.55 }}>{server.description}</div>
     <div className="row" style={{ gap: 6, margin: "10px 0 14px", flexWrap: "wrap" }}>
       {server.stars > 0 && <span className="chip">★ {num(server.stars)}</span>}{server.pulls > 0 && <span className="chip">↓ {num(server.pulls)} pulls</span>}
       {server.version && <span className="chip">v{server.version}</span>}<span className={`chip ${local ? "c-amber" : "c-green"}`}>{local ? "Runs on your computer" : "Remote server"}</span>
     </div>
     {local ? <>
       <div className="hint" style={{ marginBottom: 8 }}>This one is a local program, not a hosted server. V-Pie agents connect to remote (https) MCP servers, so run it behind a gateway that serves it over https, then add that URL here. To run it:</div>
-      {server.packages.map((p) => <div key={p.id} className="code" style={{ fontSize: 12, marginBottom: 6 }}>{cmd(p)}{p.secrets.length ? `\n# needs: ${p.secrets.join(", ")}` : ""}</div>)}
+      {server.packages.map((p) => <div key={p.id} className="code" style={{ fontSize: "calc(12px * var(--fs, 1))", marginBottom: 6 }}>{cmd(p)}{p.secrets.length ? `\n# needs: ${p.secrets.join(", ")}` : ""}</div>)}
     </> : <>
-      <div className="field"><label className="lb">Server</label><div className="mono" style={{ fontSize: 12, wordBreak: "break-all" }}>{server.remote!.url}</div></div>
+      <div className="field"><label className="lb">Server</label><div className="mono" style={{ fontSize: "calc(12px * var(--fs, 1))", wordBreak: "break-all" }}>{server.remote!.url}</div></div>
       <div className="field"><label className="lb">Name in V-Pie <span className="muted">(what agents ask for)</span></label>
         <input className="in" value={name} onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40))} disabled={c.phase.s !== "idle"} /></div>
       {server.remote!.secrets.length > 0 && <div className="hint" style={{ marginBottom: 8 }}>It expects: {server.remote!.secrets.join(", ")}.</div>}

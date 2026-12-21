@@ -89,14 +89,14 @@ export default function ReviewPage() {
     <div className="rv">
       <div className="files">
         <input className="in" placeholder="Filter files…" value={fq} onChange={(e) => setFq(e.target.value)} style={{ marginBottom: 8 }} />
-        <div className="rv-prog"><div className="row" style={{ justifyContent: "space-between", fontSize: 11.5 }}><span className="muted">Viewed</span><b>{nViewed}/{allFiles.length}</b></div>
+        <div className="rv-prog"><div className="row" style={{ justifyContent: "space-between", fontSize: "calc(11.5px * var(--fs, 1))" }}><span className="muted">Viewed</span><b>{nViewed}/{allFiles.length}</b></div>
           <div className="bar"><i style={{ width: `${allFiles.length ? (nViewed / allFiles.length) * 100 : 0}%`, background: nViewed === allFiles.length ? "#16A34A" : undefined }} /></div></div>
         <h6>Changed files</h6>
-        {groups.map((g) => <div key={g.key}>{g.label && <div className="muted" style={{ fontSize: 11.5, fontWeight: 600, padding: "8px 8px 2px" }}>{g.label}</div>}
+        {groups.map((g) => <div key={g.key}>{g.label && <div className="muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))", fontWeight: 600, padding: "8px 8px 2px" }}>{g.label}</div>}
           {g.files.map((f) => <button key={g.key + f.path} className={`file ${cur?.path === f.path ? "on" : ""} ${isViewed(f) ? "viewed" : ""}`} onClick={() => setSel(f.path)}>
             <span className={`vw ${isViewed(f) ? "on" : ""}`}>{isViewed(f) ? "✓" : ""}</span><span className="p">{f.path}</span>
             {(data?.comments ?? []).some((c) => c.path === f.path && c.status === "open") && <span className="warn">●</span>}
-            <span className="ok mono" style={{ fontSize: 11 }}>+{f.adds}</span>{!!f.dels && <span className="err mono" style={{ fontSize: 11 }}>−{f.dels}</span>}</button>)}</div>)}
+            <span className="ok mono" style={{ fontSize: "calc(11px * var(--fs, 1))" }}>+{f.adds}</span>{!!f.dels && <span className="err mono" style={{ fontSize: "calc(11px * var(--fs, 1))" }}>−{f.dels}</span>}</button>)}</div>)}
         <h6 style={{ marginTop: 14 }}>Review mode</h6>
         {(["file", "task", "agent"] as Mode[]).map((m) => <button key={m} className={`file ${mode === m ? "on" : ""}`} onClick={() => setMode(m)}>Per {m}</button>)}
       </div>
@@ -128,14 +128,14 @@ export default function ReviewPage() {
         <div className="sec-t">Checks</div>
         {data?.checks.map((c) => <div key={c.label} className="check">
           <span className={c.state === "pass" ? "ok" : c.state === "fail" ? "err" : "warn"} style={{ fontWeight: 700, width: 12 }}>{c.state === "pass" ? "✓" : c.state === "fail" ? "✕" : "!"}</span>
-          <div><div>{c.label}</div>{c.detail && <div className="hint mono" style={{ fontSize: 11 }}>{c.detail}</div>}</div></div>)}
+          <div><div>{c.label}</div>{c.detail && <div className="hint mono" style={{ fontSize: "calc(11px * var(--fs, 1))" }}>{c.detail}</div>}</div></div>)}
         <div className="sec-t" style={{ marginTop: 20 }}>Summary from Atlas</div>
-        <div className="ink2" style={{ fontSize: 12.5, lineHeight: 1.6 }}>{data?.summary ? <Rich text={data.summary} /> : "Atlas posts a summary when the squad wraps up."}</div>
+        <div className="ink2" style={{ fontSize: "calc(12.5px * var(--fs, 1))", lineHeight: 1.6 }}>{data?.summary ? <Rich text={data.summary} /> : "Atlas posts a summary when the squad wraps up."}</div>
         <div className="sec-t" style={{ marginTop: 20 }}>Preview</div>
         {preview ? <a href={previewUrl(squadId, preview.path)} target="_blank" rel="noreferrer" className="card" style={{ display: "block", overflow: "hidden" }}>
-          <iframe src={previewUrl(squadId, preview.path)} sandbox="" style={{ width: "100%", height: 150, border: 0, pointerEvents: "none", background: "#fff" }} title="preview" />
+          <iframe src={previewUrl(squadId, preview.path)} sandbox="" style={{ width: "100%", height: 150, border: 0, pointerEvents: "none", background: "var(--card)" }} title="preview" />
           <div className="hint" style={{ padding: "6px 10px", borderTop: "1px solid var(--line)" }}>{preview.path} · open ↗</div></a>
-          : <div className="card" style={{ height: 100, display: "grid", placeItems: "center", background: "#FAFAFA" }}><span className="hint">No previewable file yet</span></div>}
+          : <div className="card" style={{ height: 100, display: "grid", placeItems: "center", background: "var(--bg)" }}><span className="hint">No previewable file yet</span></div>}
         <div className="hint" style={{ marginTop: 12 }}>Agents never merge or deploy on their own. Those rules are set in Governance.</div>
       </div>
     </div>}
@@ -152,9 +152,9 @@ function CommentBox({ c, onDone }: { c: Comment; onDone: () => void }) {
   const name = useNames();
   const { toast } = useStore();
   return <div className="rcom" style={{ opacity: c.status === "open" ? 1 : .6 }}>
-    <div className="row" style={{ fontSize: 12.5 }}><Avatar id={c.author} size="xs" /><b>{name(c.author)}</b>
+    <div className="row" style={{ fontSize: "calc(12.5px * var(--fs, 1))" }}><Avatar id={c.author} size="xs" /><b>{name(c.author)}</b>
       <span className="muted">· {c.author === "you" ? "comment" : "automated review"} · line {c.line} · {since(c.ts)}</span>{c.status !== "open" && <span className="chip c-green">Resolved</span>}</div>
-    <div style={{ fontSize: 13, margin: "6px 0 8px", lineHeight: 1.5 }}><Rich text={c.text} /></div>
+    <div style={{ fontSize: "calc(13px * var(--fs, 1))", margin: "6px 0 8px", lineHeight: 1.5 }}><Rich text={c.text} /></div>
     {c.status === "open" && <div className="row" style={{ gap: 6 }}>
       <button className="btn sm" onClick={async () => { try { const r = await post(`/api/comments/${c.id}/ask`); toast(`Asked ${name(r.agent)} to fix it`); } catch (e) { toast((e as Error).message); } }}>Ask the author to fix</button>
       <button className="btn sm" onClick={async () => { await post(`/api/comments/${c.id}/resolve`); onDone(); }}>Resolve</button></div>}

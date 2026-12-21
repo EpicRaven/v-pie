@@ -71,11 +71,11 @@ export default function GovernancePage() {
         <div className="card pad">
           <div className="sec-t">Action policies <span className="chip">workspace default</span><span className="r">agents can only be stricter</span></div>
           {g.categories.map((c) => <div key={c.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
-            <div style={{ flex: 1 }}><b style={{ fontSize: 13 }}>{c.label}</b><div className="hint">{c.hint}</div></div>
+            <div style={{ flex: 1 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{c.label}</b><div className="hint">{c.hint}</div></div>
             <div className="seg">{(["allow", "ask", "block"] as Action[]).map((a) => <button key={a} className={`${p[c.id] === a ? `on ${a}` : ""}`} onClick={() => setP({ ...p, [c.id]: a })}>{LABEL[a]}</button>)}</div>
           </div>)}
           <div className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
-            <div style={{ flex: 1 }}><b style={{ fontSize: 13 }}>Destructive commands</b><div className="hint">{g.sandbox.alwaysBlocked.join(" · ")}</div></div>
+            <div style={{ flex: 1 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>Destructive commands</b><div className="hint">{g.sandbox.alwaysBlocked.join(" · ")}</div></div>
             <span className="chip c-red">Always blocked</span></div>
         </div>
         <div className="card pad">
@@ -108,7 +108,7 @@ export default function GovernancePage() {
         <div className="card pad">
           <div className="sec-t">Audit log <span className="r">{audit?.length ?? 0} recent</span></div>
           <div style={{ maxHeight: 420, overflowY: "auto" }}><table className="tbl"><thead><tr><th>Time</th><th>Actor</th><th>Action</th></tr></thead><tbody>
-            {(audit ?? []).slice(0, 120).map((a) => <tr key={a.id}><td className="mono muted" style={{ fontSize: 11.5 }}>{new Date(a.ts).toDateString() === new Date().toDateString() ? clock(a.ts) : new Date(a.ts).toLocaleDateString()}</td>
+            {(audit ?? []).slice(0, 120).map((a) => <tr key={a.id}><td className="mono muted" style={{ fontSize: "calc(11.5px * var(--fs, 1))" }}>{new Date(a.ts).toDateString() === new Date().toDateString() ? clock(a.ts) : new Date(a.ts).toLocaleDateString()}</td>
               <td style={{ whiteSpace: "nowrap" }}>{name(a.actor)}</td>
               <td className={a.type === "tool.blocked" || a.data?.decision === "denied" ? "err" : ""}>{describe(a, name)}{a.squadTitle && <span className="muted"> · {a.squadTitle}</span>}</td></tr>)}
           </tbody></table>{!audit?.length && <div className="hint">Approvals, blocks, policy and key changes appear here.</div>}</div>
