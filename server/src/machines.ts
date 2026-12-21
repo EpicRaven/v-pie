@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
+import os from "node:os";
 import ssh2 from "ssh2";
 import { db, json } from "./db.js";
 import { checkCommand, type Autonomy, type Decision } from "./policy.js";
@@ -13,7 +15,8 @@ import { audit, getSetting, setSetting } from "./settings.js";
  *  - Every command goes through the workspace policy plus the machine's own mode. */
 const { Client } = ssh2;
 
-export type MachineAuth = "agent" | "key" | "password";
+/** local = the computer V-Pie runs on (your desktop): commands run directly, no SSH server needed. */
+export type MachineAuth = "agent" | "key" | "password" | "local";
 /** ask: every command waits for you · safe: read-only commands run, the rest ask · auto: runs all but high-risk. */
 export type MachineMode = "ask" | "safe" | "auto";
 export interface Machine {
@@ -46,10 +49,18 @@ export interface MachineInput { id: string; label?: string; host: string; port?:
 
 export function saveMachine(i: MachineInput): Machine {
   if (!NAME.test(i.id ?? "")) throw new Error("name: lowercase letters, digits and dashes");
+  if (i.auth === "local") {
+    const prev = getMachine(i.id);
+    const m = write({ id: i.id, label: (i.label || `This computer (${os.hostname()})`).slice(0, 60), host: "localhost", port: 0, user: os.userInfo().username, auth: "local",
+      hostKey: "local", mode: i.mode ?? prev?.mode ?? "ask", everywhere: i.everywhere ?? prev?.everywhere ?? false,
+      lastSeen: prev?.lastSeen ?? null, lastError: null, os: `${os.type()} ${os.release()} ${os.arch()}`, publicKey: null }, null);
+    audit(prev ? "machine.updated" : "machine.added", "you", { id: m.id, host: "this computer", auth: "local", mode: m.mode });
+    return m;
+  }
   if (!/^[\w.:-]+$/.test(i.host ?? "") || i.host.length > 253) throw new Error("host: a hostname or IP address");
   if (!/^[a-z_][\w.-]{0,31}$/i.test(i.user ?? "")) throw new Error("user: a login name");
   const port = Number(i.port ?? 22); if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("port: 1–65535");
-  if (!["agent", "key", "password"].includes(i.auth)) throw new Error("auth: agent, key or password");
+  if (!["agent", "key", "password"].includes(i.auth)) throw new Error("auth: agent, key, password or local");
   const prev = getMachine(i.id);
   let secret: Record<string, string> | null | undefined;
   let publicKey = i.auth === "key" ? prev?.publicKey ?? null : null;
@@ -118,9 +129,31 @@ function execOn(c: Conn, cmd: string, timeoutMs: number, cap = 64_000): Promise<
   });
 }
 
+/** Run on this computer: a login shell in your home folder (cmd.exe on Windows), same cap and timeout as SSH. */
+function execLocal(cmd: string, timeoutMs: number, cap = 64_000): Promise<{ exitCode: number; output: string }> {
+  return new Promise((resolve) => {
+    const win = process.platform === "win32";
+    const child = spawn(win ? "cmd.exe" : process.env.SHELL || "/bin/bash", win ? ["/d", "/s", "/c", cmd] : ["-lc", cmd],
+      { cwd: os.homedir(), env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined }, windowsHide: true });
+    let out = "", done = false;
+    const finish = (code: number, extra = "") => { if (done) return; done = true; clearTimeout(t); resolve({ exitCode: code, output: (out.length > cap ? out.slice(-cap) : out) + extra }); };
+    const t = setTimeout(() => { child.kill("SIGKILL"); finish(124, `\n[timed out after ${timeoutMs / 1000}s]`); }, timeoutMs);
+    const add = (d: Buffer) => { out += d.toString("utf8"); if (out.length > cap * 2) out = out.slice(-cap); };
+    child.stdout.on("data", add); child.stderr.on("data", add);
+    child.on("error", (e) => finish(127, e.message));
+    child.on("close", (code) => finish(code ?? 0));
+  });
+}
+
 /** Probe: connect, report the host key fingerprint and OS. Pins nothing. */
 export async function probeMachine(id: string): Promise<{ fingerprint: string; trusted: boolean; os: string | null; error?: string }> {
   const m = getMachine(id); if (!m) throw new Error("no such machine");
+  if (m.auth === "local") {
+    const r = await execLocal(process.platform === "win32" ? "ver" : "uname -srm", 10_000, 300);
+    const osName = r.output.trim() || `${os.type()} ${os.release()}`;
+    write({ ...m, os: osName, lastSeen: Date.now(), lastError: r.exitCode ? r.output.trim().slice(0, 200) : null });
+    return { fingerprint: "local", trusted: true, os: osName, ...(r.exitCode ? { error: r.output.trim().slice(0, 200) } : {}) };
+  }
   try {
     const { c, fp } = await connect(m, { probe: true });
     const trusted = m.hostKey === fp;
@@ -145,8 +178,13 @@ export function trustMachine(id: string, fp: string) {
 /** Run one command. Caller has already applied policy. */
 export async function runRemote(id: string, cmd: string, timeoutMs = 120_000) {
   const m = getMachine(id); if (!m) throw new Error(`no machine "${id}"`);
-  if (!m.hostKey) throw new Error(`${m.label}'s host key isn't trusted yet. Ask the user to open Remote machines and trust it.`);
   const t0 = Date.now();
+  if (m.auth === "local") {
+    const r = await execLocal(cmd, timeoutMs);
+    write({ ...m, lastSeen: Date.now(), lastError: null });
+    return { ...r, ms: Date.now() - t0 };
+  }
+  if (!m.hostKey) throw new Error(`${m.label}'s host key isn't trusted yet. Ask the user to open Remote machines and trust it.`);
   try {
     const { c } = await connect(m);
     const r = await execOn(c, cmd, timeoutMs);
@@ -164,7 +202,7 @@ export function machinesFor(squadId: string): Machine[] {
   const granted = new Set(getSetting<string[]>(`machines.grant:${squadId}`, []));
   return listMachines().filter((m) => m.everywhere || granted.has(m.id));
 }
-export const machinesLine = (ms: Machine[]) => ms.map((m) => `${m.id} (${m.label}: ${m.user}@${m.host}${m.os ? `, ${m.os}` : ""}; mode ${m.mode})`).join("; ");
+export const machinesLine = (ms: Machine[]) => ms.map((m) => `${m.id} (${m.label}: ${m.auth === "local" ? `the user's own computer, user ${m.user}` : `${m.user}@${m.host}`}${m.os ? `, ${m.os}` : ""}; mode ${m.mode})`).join("; ");
 
 /** Policy for a remote command: hard blocks always win, then the machine's mode. */
 export function decideRemote(m: Machine, cmd: string, autonomy: Autonomy): Decision {

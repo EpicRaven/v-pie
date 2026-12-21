@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/lib/store";
+import { defaultTraits, normalize, Portrait, type Traits } from "@/lib/pfp";
 
 /** Solid, muted colour per agent (no black). Custom agents get a stable colour from their id. */
 const COLORS: Record<string, string> = {
@@ -16,13 +17,27 @@ export function colorOf(id: string) {
 const FIXED: Record<string, string> = { you: "You", automation: "Automation", evals: "Evals" };
 
 export function useNames() {
-  const { agentMap } = useStore();
-  return (id: string) => FIXED[id] ?? agentMap[id]?.name ?? (id ? id.charAt(0).toUpperCase() + id.slice(1) : "?");
+  const { agentMap, look } = useStore();
+  return (id: string) => (id === "you" ? look.profile.name || "You" : FIXED[id]) ?? agentMap[id]?.name ?? (id ? id.charAt(0).toUpperCase() + id.slice(1) : "?");
+}
+
+/** The portrait for an id: what you chose, else a stable default. "you" and non-agents keep a plain tile until customised. */
+export function useTraits() {
+  const { look, agentMap } = useStore();
+  return (id: string): Traits | null => {
+    const saved = look.avatars[id];
+    if (!saved && (id === "you" || !agentMap[id])) return null;
+    const base = defaultTraits(id, colorOf(id));
+    return saved ? normalize(saved as Partial<Traits>, base) : base;
+  };
 }
 
 export function Avatar({ id, size = "", live, wait }: { id: string; size?: "" | "sm" | "xs" | "lg"; live?: boolean; wait?: boolean }) {
   const name = useNames()(id);
-  return <div className={`av ${size} ${id === "you" ? "you" : ""}`} style={id === "you" ? undefined : { background: colorOf(id) }} title={name}>
+  const traits = useTraits()(id);
+  if (traits) return <div className={`av has-pfp ${size} ${live ? "busy" : ""}`} title={name} data-agent={id}>
+    <Portrait traits={traits} initial={name.charAt(0).toUpperCase()} title={name} />{(live || wait) && <span className={`on ${wait ? "wait" : ""}`} />}</div>;
+  return <div className={`av ${size} ${id === "you" ? "you" : ""} ${live ? "busy" : ""}`} style={id === "you" ? undefined : { background: colorOf(id) }} title={name} data-agent={id}>
     {name.charAt(0).toUpperCase()}{(live || wait) && <span className={`on ${wait ? "wait" : ""}`} />}</div>;
 }
 
@@ -90,6 +105,9 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 const P: Record<string, ReactNode> = {
+  edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
+  palette: <><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10.5" cy="7.5" r="1" /><circle cx="15" cy="7.5" r="1" /></>,
+  trash: <><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" /><path d="M10 11v5.5M14 11v5.5" /></>,
   feed: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></>,
   build: <><circle cx="12" cy="5" r="2.2" /><circle cx="5" cy="18" r="2.2" /><circle cx="19" cy="18" r="2.2" /><path d="M11 7 6.2 16M13 7l4.8 9M7.3 18h9.4" /></>,
   inbox: <><path d="M4 13h4l1.5 3h5L16 13h4" /><path d="M5 5h14l1 8v6H4v-6z" /></>,

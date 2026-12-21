@@ -1,17 +1,19 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { dailyOverridden, setDailyOverride, spentToday, startOfDay } from "./ledger.js";
 import { audit, budgets, getSetting, setSetting } from "./settings.js";
+import { NetError } from "./net.js";
 
 /** A hold pauses every squad until a time, then work picks up where it stopped.
  *  - budget:  today's spend is near the daily budget; resumes at midnight when the budget resets.
  *  - credits: the Anthropic account is out of credit; checks again every 30 minutes.
- *  - rate:    rate limited or overloaded; waits the retry-after time (with backoff). */
-export type HoldKind = "budget" | "credits" | "rate";
+ *  - rate:    rate limited or overloaded; waits the retry-after time (with backoff).
+ *  - network: the model provider can't be reached; retries with growing gaps (20s … 5 min). */
+export type HoldKind = "budget" | "credits" | "rate" | "network";
 export interface Hold { kind: HoldKind; reason: string; since: number; until: number }
 
 const CREDIT_RECHECK_MS = 30 * 60_000;
 let hold: Hold | null = getSetting<Hold | null>("hold", null);
-let rateStrikes = 0;
+let rateStrikes = 0, netStrikes = 0;
 
 export const nextReset = () => startOfDay() + 86_400_000;
 export const pauseAtPct = () => getSetting<number>("pauseAtPct", 95);
@@ -67,24 +69,34 @@ export async function waitForCredits(): Promise<void> {
 
 /** Turn an API error into a hold, or null when it isn't about credits or capacity. */
 export function holdForError(e: unknown): Hold | null {
-  if (!(e instanceof Anthropic.APIError)) return null;
-  const msg = `${e.message ?? ""} ${JSON.stringify((e as any).error ?? "")}`;
-  if ((e.status === 400 || e.status === 402 || e.status === 403) && /credit balance|billing|insufficient|purchase credits|quota/i.test(msg)) {
-    startHold("credits", "Your Anthropic credit balance is too low. Add credits and V-Pie carries on; it checks again every 30 minutes.", Date.now() + CREDIT_RECHECK_MS);
+  if (e instanceof NetError) {
+    netStrikes++;
+    const ms = Math.min(5 * 60_000, 20_000 * 2 ** (netStrikes - 1));
+    startHold("network", `${e.message} Squads wait and try again on their own.`, Date.now() + ms);
     return hold;
   }
-  if (e.status === 429 || e.status === 529 || e.status === 503) {
+  // Anthropic SDK errors and other providers' errors both carry an HTTP status.
+  const status = (e as any)?.status;
+  if (!(e instanceof Anthropic.APIError) && !(e instanceof Error && typeof status === "number")) return null;
+  const anth = e instanceof Anthropic.APIError;
+  const msg = `${(e as Error).message ?? ""} ${JSON.stringify((e as any).error ?? "")}`;
+  if ((status === 400 || status === 402 || status === 403) && /credit balance|billing|insufficient|purchase credits|quota|balance/i.test(msg)) {
+    startHold("credits", anth ? "Your Anthropic credit balance is too low. Add credits and V-Pie carries on; it checks again every 30 minutes."
+      : `${(e as Error).message.split(":")[0]} says the account is out of credit or quota. Top it up and V-Pie carries on; it checks again every 30 minutes.`, Date.now() + CREDIT_RECHECK_MS);
+    return hold;
+  }
+  if (status === 429 || status === 529 || status === 503 || status === 502) {
     rateStrikes++;
-    const after = Number((e.headers as any)?.get?.("retry-after"));
+    const after = Number(((e as any).headers as any)?.get?.("retry-after"));
     const ms = Number.isFinite(after) && after > 0 ? after * 1000 : Math.min(15 * 60_000, 15_000 * 2 ** (rateStrikes - 1));
-    startHold("rate", e.status === 429 ? "The model provider's rate limit was reached. Waiting, then resuming." : "The model provider is overloaded. Waiting, then resuming.", Date.now() + ms);
+    startHold("rate", status === 429 ? "The model provider's rate limit was reached. Waiting, then resuming." : "The model provider is overloaded. Waiting, then resuming.", Date.now() + ms);
     return hold;
   }
   return null;
 }
 
 /** A successful call ends rate backoff. */
-export function callSucceeded() { rateStrikes = 0; }
+export function callSucceeded() { rateStrikes = 0; netStrikes = 0; }
 
 export function holdInfo() {
   const h = holdState();

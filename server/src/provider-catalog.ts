@@ -48,6 +48,8 @@ export const PRESETS: Preset[] = [
   { id: "huggingface", name: "Hugging Face", kind: "openai", group: "Routers & hubs", baseUrl: "https://router.huggingface.co/v1", keyUrl: "https://huggingface.co/settings/tokens", needsKey: true },
   { id: "experiential", name: "Experiential Labs", kind: "openai", group: "Routers & hubs", baseUrl: "https://api.experientiallabs.ai/v1", keyUrl: "https://platform.experientiallabs.ai/", needsKey: true,
     note: "One OpenAI-compatible key for models from OpenAI, Google, Anthropic, Z.ai, Qwen, DeepSeek and others. If model listing fails, check the base URL in their docs." },
+  { id: "adaption", name: "Adaption Labs", kind: "openai", group: "Routers & hubs", baseUrl: "https://api.prod.adaptionlabs.ai/api/v1", needsKey: true,
+    note: "OpenAI-compatible endpoint. Rate limits are strict: on a 429, V-Pie pauses the squad and resumes after the wait the provider asks for." },
   { id: "vercel", name: "Vercel AI Gateway", kind: "openai", group: "Routers & hubs", baseUrl: "https://ai-gateway.vercel.sh/v1", keyUrl: "https://vercel.com/dashboard/ai-gateway", needsKey: true,
     note: "Models are named provider/model, e.g. particle/particle-1." },
   { id: "llmgateway", name: "LLM Gateway", kind: "openai", group: "Routers & hubs", baseUrl: "https://api.llmgateway.io/v1", keyUrl: "https://llmgateway.io/", needsKey: true,

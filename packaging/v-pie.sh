@@ -24,6 +24,10 @@ ENV
   }
   set -a; . "$CONF/env"; set +a
   export DB_PATH="$DATA/vpie.db" WORKSPACES_DIR="$DATA/workspaces" WEB_DIR="$APP/web" NODE_NO_WARNINGS=1 ELECTRON_RUN_AS_NODE=1
+  # Node's fetch only follows HTTP(S)_PROXY when asked to; keep local model servers off the proxy.
+  if [ -n "${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}" ]; then
+    export NODE_USE_ENV_PROXY=1 NO_PROXY="${NO_PROXY:-${no_proxy:-}}${NO_PROXY:+,}${no_proxy:+,}localhost,127.0.0.1,::1"
+  fi
   PORT="${PORT:-4747}"; URL="http://localhost:$PORT"
 }
 PIDF="$DATA/v-pie.pid"

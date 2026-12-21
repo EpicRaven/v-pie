@@ -9,10 +9,11 @@ import { useSquad, useTick } from "@/lib/live";
 import { useStore } from "@/lib/store";
 
 const H = 690;
+const SYS_LABEL: Record<string, string> = { hook: "Shell · tests · git", plug: "MCP connections", ledger: "Budget guard", scout: "Skill scout", recall: "Memory briefings" };
 
 export default function LiveBuild() {
   useTick(4000);
-  const { squadId, squad: meta } = useStore();
+  const { squadId, squad: meta, openAgent } = useStore();
   const { events, tasks, squad } = useSquad(squadId);
   const lanes = useLanes(tasks, events);
   const handoffs = useHandoffs(events);
@@ -43,13 +44,15 @@ export default function LiveBuild() {
       <div className="stage">
         <div style={{ position: "relative", width: W, height: H, margin: "0 auto" }}>
           <Graph lanes={lanes} handoffs={handoffs} kind="tree" width={W} height={H} node={30} />
-          {lanes.filter((l) => l.id !== "atlas" && pos[l.id]).map((l) => {
+          {lanes.filter((l) => l.id !== "atlas" && pos[l.id]).map((l, i) => {
             const t = l.tasks.find((x) => x.status !== "done") ?? l.tasks[0];
-            return <div key={l.id} className="ncard" style={{ left: pos[l.id].x, top: pos[l.id].y + 58 }}>
-              <b>{t?.title ?? (l.id === "hook" ? "Shell · tests · git" : l.id === "plug" ? "MCP connections" : "Budget guard")}</b>
-              <div className="muted">{l.activity || "—"}</div>
+            return <div key={l.id} className={`ncard st-${l.state}`} style={{ left: pos[l.id].x, top: pos[l.id].y + 58, animationDelay: `${120 + i * 60}ms` }}
+              role="button" tabIndex={0} onClick={() => openAgent(l.id)} onKeyDown={(e) => e.key === "Enter" && openAgent(l.id)} title="Click for activity and options">
+              <b>{t?.title ?? SYS_LABEL[l.id] ?? "Standing by"}</b>
+              <div className={`muted ${l.state === "failed" ? "err-line" : ""}`}>{l.activity || "—"}</div>
+              {l.state === "failed" && <span className="chip" style={{ marginTop: 6, background: "var(--red-s)", color: "var(--red)" }}>failed · click to retry</span>}
               {l.state === "waiting" && <span className="chip c-coral" style={{ marginTop: 6 }}>needs you</span>}
-              <div style={{ marginTop: 7 }}><Bar value={l.progress} tone={l.state === "waiting" ? "coral" : l.state === "done" ? "green" : ""} /></div>
+              <div style={{ marginTop: 7 }} className={l.state === "working" ? "bar-run" : ""}><Bar value={l.progress} tone={l.state === "waiting" ? "coral" : l.state === "done" ? "green" : ""} /></div>
             </div>;
           })}
         </div>

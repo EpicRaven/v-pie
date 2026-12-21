@@ -1,5 +1,8 @@
 import { getAgent, llmAgents } from "./agents.js";
-import { emit } from "./bus.js";
+import fs from "node:fs";
+import path from "node:path";
+import { bus, deletedSquads, emit } from "./bus.js";
+import { audit } from "./settings.js";
 import { grantMachines, machinesFor, machinesLine } from "./machines.js";
 import { config } from "./config.js";
 import { db, uid } from "./db.js";
@@ -69,6 +72,36 @@ export function runAgentTask(agentId: string, title: string, brief: string, orig
   return squadId;
 }
 
+/** Delete a squad: queued jobs are dropped, running agents stop at their next step, and its feed, tasks, inbox,
+ *  files, review comments, checkpoints and workspace are removed. Spend stays in the ledger (it was real money). */
+export function deleteSquad(squadId: string) {
+  const sq = db.prepare("SELECT id, title FROM squads WHERE id = ?").get(squadId) as { id: string; title: string } | undefined;
+  if (!sq) return null;
+  deletedSquads.add(squadId);
+  for (let i = queue.length - 1; i >= 0; i--) if (queue[i].squadId === squadId) queue.splice(i, 1);
+  const cpIds = (db.prepare("SELECT id FROM checkpoints WHERE squad_id = ?").all(squadId) as { id: string }[]).map((r) => r.id);
+  db.exec("BEGIN");
+  try {
+    for (const t of ["events", "tasks", "inbox", "memory", "files", "review_comments", "checkpoints"])
+      db.prepare(`DELETE FROM ${t} WHERE squad_id = ?`).run(squadId);
+    db.prepare("DELETE FROM squads WHERE id = ?").run(squadId);
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); deletedSquads.delete(squadId); throw e; }
+  // Files on disk: only ever inside V-Pie's own folders, and only this squad's.
+  const safeRm = (root: string, dir: string) => {
+    const r = path.resolve(root), d = path.resolve(dir);
+    if (d.startsWith(r + path.sep) && d !== r) fs.rmSync(d, { recursive: true, force: true });
+  };
+  if (/^[\w-]+$/.test(squadId)) {
+    safeRm(config.workspacesDir, path.join(config.workspacesDir, squadId));
+    const cps = path.join(path.dirname(config.workspacesDir), "checkpoints");
+    for (const id of cpIds) if (/^[\w-]+$/.test(id)) safeRm(cps, path.join(cps, id));
+  }
+  audit("squad.deleted", "you", { id: squadId, title: sq.title });
+  bus.emit("event", { id: 0, ts: Date.now(), squadId: "_system", type: "squad.deleted", actor: "you", data: { id: squadId } });
+  return sq;
+}
+
 export function setPaused(squadId: string, paused: boolean) {
   db.prepare("UPDATE squads SET paused = ? WHERE id = ?").run(paused ? 1 : 0, squadId);
   emit(squadId, paused ? "squad.paused" : "squad.resumed", "you", {});
@@ -90,6 +123,19 @@ function startWork(t: Task, evalRun = false) {
   enqueue({ squadId: t.squadId, agentId: t.agent, taskId: t.id, kind: "work", eval: evalRun,
     prompt: `Your task (id ${t.id}): ${t.title}\nDetails: ${t.detail}\n\nDo the work in the shared workspace, keep the squad posted, and mark the task done with update_task when finished.` +
       (evalRun ? "" : brief(t.squadId, t.agent, t.id, `${t.title} ${t.detail}`) + machinesNote(t.squadId)) });
+}
+
+/** Run a failed (or stuck) task again with the same agent. */
+export function retryTask(id: string): Task | null {
+  const t = getTask(id);
+  if (!t || !t.parentId || t.status === "done" || t.status === "in_progress") return null;
+  if (deletedSquads.has(t.squadId)) return null;
+  const queued = queue.some((j) => j.taskId === id);
+  if (queued) return t;
+  const u = updateTask(id, { status: "queued", progress: 0 }, "you", "retry") ?? t;
+  emit(t.squadId, "task.retried", "you", { taskId: id, agent: t.agent });
+  startWork(u);
+  return u;
 }
 
 const mentionJobs = new Map<string, number>();

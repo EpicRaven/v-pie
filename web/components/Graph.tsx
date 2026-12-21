@@ -1,7 +1,10 @@
 "use client";
 import { useId, useMemo } from "react";
 import type { Task, VEvent } from "@/lib/api";
-import { colorOf, useNames } from "./ui";
+import { feeling } from "@/lib/mood";
+import { Portrait } from "@/lib/pfp";
+import { useStore } from "@/lib/store";
+import { colorOf, useNames, useTraits } from "./ui";
 
 export type AgentState = "working" | "waiting" | "done" | "idle" | "failed";
 export interface Lane { id: string; state: AgentState; progress: number; tasks: Task[]; activity: string; lastTs: number }
@@ -97,11 +100,15 @@ export function layout(lanes: Lane[], kind: "ring" | "tree", W: number, H: numbe
   return pos;
 }
 
-export function Graph({ lanes, handoffs = [], kind = "ring", width = 420, height = 320, node = 26 }: {
-  lanes: Lane[]; handoffs?: { from: string; to: string }[]; kind?: "ring" | "tree"; width?: number; height?: number; node?: number;
+export function Graph({ lanes, handoffs = [], kind = "ring", width = 420, height = 320, node = 26, onPick }: {
+  lanes: Lane[]; handoffs?: { from: string; to: string }[]; kind?: "ring" | "tree"; width?: number; height?: number; node?: number; onPick?: (id: string) => void;
 }) {
   const uid = useId().replace(/:/g, "");
   const name = useNames();
+  const traitsOf = useTraits();
+  const { look, openAgent } = useStore();
+  const pick = onPick ?? openAgent;
+  const anyWorking = lanes.some((l) => l.state === "working");
   const pos = layout(lanes, kind, width, height);
   const curve = (a: Pos, b: Pos, bend = 0.18) => {
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dx = b.x - a.x, dy = b.y - a.y;
@@ -112,11 +119,11 @@ export function Graph({ lanes, handoffs = [], kind = "ring", width = 420, height
     {/* spokes: Atlas → every agent */}
     {A && lanes.filter((l) => l.id !== "atlas" && pos[l.id]).map((l) => {
       const d = curve(A, pos[l.id]), c = STROKE[l.state], id = `${uid}-${l.id}`;
-      const moving = l.state === "working" || l.state === "waiting";
+      const moving = l.state === "working" || l.state === "waiting", failed = l.state === "failed";
       return <g key={l.id}>
-        <path id={id} d={d} fill="none" stroke={c} strokeOpacity={.1} strokeWidth={3} />
-        <path d={d} fill="none" stroke={c} strokeOpacity={l.state === "idle" ? .45 : .9} strokeWidth={moving ? 2.2 : 1.6}
-          className={moving ? `flowing ${l.state === "waiting" ? "slow" : ""}` : ""} strokeDasharray={l.state === "idle" ? "3 6" : moving ? undefined : "none"} />
+        <path id={id} d={d} fill="none" stroke={c} strokeOpacity={.1} strokeWidth={3} pathLength={1} className="spoke-in" />
+        <path d={d} fill="none" stroke={c} strokeOpacity={l.state === "idle" ? .45 : failed ? .45 : .9} strokeWidth={moving ? 2.2 : 1.6}
+          className={moving ? `flowing ${l.state === "waiting" ? "slow" : ""}` : ""} strokeDasharray={l.state === "idle" || failed ? "3 6" : moving ? undefined : "none"} />
         {moving && <circle r={4.5} fill={c}><animateMotion dur={l.state === "waiting" ? "3.4s" : "2.1s"} repeatCount="indefinite"><mpath href={`#${id}`} /></animateMotion></circle>}
       </g>;
     })}
@@ -129,17 +136,27 @@ export function Graph({ lanes, handoffs = [], kind = "ring", width = 420, height
       </g>;
     })}
     {/* nodes */}
-    {lanes.filter((l) => pos[l.id]).map((l) => {
+    {lanes.filter((l) => pos[l.id]).map((l, i) => {
       const p = pos[l.id], r = l.id === "atlas" ? node * 1.25 : node, c = STROKE[l.state];
-      const atlas = l.id === "atlas";
-      return <g key={l.id}>
+      const atlas = l.id === "atlas", t = traitsOf(l.id), feel = feeling(l.state, look.personas[l.id]);
+      const working = l.state === "working" || (atlas && anyWorking);
+      return <g key={l.id} className={`gnode st-${l.state} ${working ? "is-working" : ""}`} style={{ animationDelay: `${i * 60}ms` }}
+        onClick={() => pick(l.id)} role="button" tabIndex={0} aria-label={`${name(l.id)}: ${l.state}`} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && pick(l.id)}>
+        <title>{`${name(l.id)} · ${l.state}${l.activity ? ` · ${l.activity}` : ""}\nClick for activity and options`}</title>
         {(l.state === "working" || l.state === "waiting") && <circle cx={p.x} cy={p.y} r={r + 9} fill={c} className="halo" />}
-        <circle cx={p.x} cy={p.y} r={r} fill={atlas ? colorOf("atlas") : "#fff"} stroke={atlas ? "none" : l.state === "idle" ? "#D4D4D8" : c} strokeWidth={2} />
-        <text x={p.x} y={p.y + (atlas ? 6.5 : 5)} textAnchor="middle" fontSize={atlas ? 18 : 14} fontWeight={650} fill={atlas ? "#fff" : l.state === "idle" ? "#A1A1AA" : colorOf(l.id)}
-          fontFamily="var(--font)">{name(l.id).charAt(0)}</text>
+        {working && <circle cx={p.x} cy={p.y} r={r + 5} fill="none" stroke={c} strokeWidth={2} strokeDasharray="10 7" strokeLinecap="round" className="orbit" />}
+        <circle cx={p.x} cy={p.y} r={r} fill={atlas && !t ? colorOf("atlas") : "#fff"} stroke={l.state === "idle" ? "#D4D4D8" : c} strokeWidth={atlas ? 2.5 : 2} className="gnode-ring" />
+        {t ? <foreignObject x={p.x - r + 2} y={p.y - r + 2} width={2 * r - 4} height={2 * r - 4} className={l.state === "idle" || l.state === "failed" ? "gnode-dim" : ""}>
+            <div className="gnode-pfp"><Portrait traits={t} initial={name(l.id).charAt(0)} /></div></foreignObject>
+          : <text x={p.x} y={p.y + (atlas ? 6.5 : 5)} textAnchor="middle" fontSize={atlas ? 18 : 14} fontWeight={650} fill={atlas ? "#fff" : l.state === "idle" ? "#A1A1AA" : colorOf(l.id)}
+          fontFamily="var(--font)">{name(l.id).charAt(0)}</text>}
+        {l.state === "working" && <g className="think" transform={`translate(${p.x},${p.y - r - 10})`}><circle cx={-7} r={2.4} /><circle r={2.4} /><circle cx={7} r={2.4} /></g>}
         {l.state === "done" && !atlas && <circle key={`burst-${l.id}`} cx={p.x} cy={p.y} r={r} fill="none" stroke="#16A34A" strokeWidth={2} className="burst" />}
         {l.state === "done" && !atlas && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7} fill="#16A34A" /><path d="M-3 0 -1 2 3 -2" stroke="#fff" strokeWidth={1.8} fill="none" className="tick" /></g></g>}
-        <text x={p.x} y={p.y + r + 17} textAnchor="middle" fontSize={12} fontWeight={600} fill="#18181B" fontFamily="var(--font)">{name(l.id)}</text>
+        {l.state === "failed" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop shake"><circle r={7.5} fill="#DC2626" /><text y={3.6} textAnchor="middle" fontSize={11} fontWeight={800} fill="#fff">!</text></g></g>}
+        {l.state === "waiting" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7.5} fill="#EA580C" /><text y={3.6} textAnchor="middle" fontSize={10} fontWeight={800} fill="#fff">?</text></g></g>}
+        {feel && <g transform={`translate(${p.x - r * .78},${p.y - r * .78})`}><g className="pop"><circle r={11.5} fill="#fff" stroke="#E4E4E7" /><text y={4.8} textAnchor="middle" fontSize={13.5}>{feel}</text></g></g>}
+        <text x={p.x} y={p.y + r + (working || l.state === "waiting" ? 24 : 17)} textAnchor="middle" fontSize={12} fontWeight={600} fill="#18181B" fontFamily="var(--font)" className="gnode-label">{name(l.id)}</text>
       </g>;
     })}
   </svg>;

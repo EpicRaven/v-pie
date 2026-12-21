@@ -4,6 +4,7 @@ import { db, json } from "./db.js";
 import { upsertConnection } from "./connections.js";
 import { decrypt, encrypt } from "./secrets.js";
 import { audit, getSetting, setSetting } from "./settings.js";
+import { netFetch } from "./net.js";
 
 /** Sign in to a remote MCP server the way the MCP authorization spec describes (OAuth 2.1):
  *  1. ask the server; a 401 points to its protected-resource metadata, which names the authorization server
@@ -35,7 +36,7 @@ interface Grant { refresh?: string; expiresAt?: number; tokenEndpoint: string; c
 const pending = new Map<string, Pending>();
 const b64url = (b: Buffer) => b.toString("base64url");
 const redirectUri = () => `http://127.0.0.1:${config.port}/oauth/callback`;
-const get = (u: string, init?: RequestInit) => fetch(u, { ...init, signal: AbortSignal.timeout(15_000), headers: { accept: "application/json", "user-agent": "v-pie", ...(init?.headers ?? {}) } });
+const get = (u: string, init?: RequestInit) => netFetch(u, { ...init, headers: { accept: "application/json", "user-agent": "v-pie", ...(init?.headers ?? {}) } });
 
 /** RFC 8414 / OIDC: try the path-aware well-known URLs first, then the root ones. */
 async function authServerMeta(issuer: string): Promise<Meta | null> {
@@ -59,7 +60,7 @@ export async function startAuth(name: string, url: string, website?: string): Pr
   // 1. Probe: an MCP initialize without a token. 401 + WWW-Authenticate means OAuth; 2xx means no sign-in needed.
   let www = "", status = 0;
   try {
-    const r = await fetch(url, { method: "POST", signal: AbortSignal.timeout(15_000),
+    const r = await netFetch(url, { method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "v-pie" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "V-Pie", version: "0.3" } } }) });
     status = r.status; www = r.headers.get("www-authenticate") ?? "";

@@ -94,7 +94,7 @@ async function startServer() {
   fs.mkdirSync(DATA, { recursive: true });
   const log = fs.openSync(path.join(DATA, "server.log"), "a");
   server = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, ...env, PORT: String(port), HOST: "127.0.0.1", ELECTRON_RUN_AS_NODE: "1", NODE_NO_WARNINGS: "1",
+    env: { ...process.env, ...env, ...proxyEnv(), PORT: String(port), HOST: "127.0.0.1", ELECTRON_RUN_AS_NODE: "1", NODE_NO_WARNINGS: "1",
       DB_PATH: path.join(DATA, "vpie.db"), WORKSPACES_DIR: path.join(DATA, "workspaces"), WEB_DIR: path.join(APP_DIR, "web") },
     stdio: ["ignore", log, log],
   });
@@ -123,6 +123,15 @@ function harden(contents) {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
+}
+
+/** Node's fetch ignores HTTP(S)_PROXY unless told to. Honour a system proxy, but never for this machine (local models). */
+function proxyEnv() {
+  const e = process.env;
+  if (!(e.HTTPS_PROXY || e.https_proxy || e.HTTP_PROXY || e.http_proxy)) return {};
+  const local = "localhost,127.0.0.1,::1";
+  const np = e.NO_PROXY || e.no_proxy;
+  return { NODE_USE_ENV_PROXY: "1", NO_PROXY: np ? `${np},${local}` : local };
 }
 
 const LOADING = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;

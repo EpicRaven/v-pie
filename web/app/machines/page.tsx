@@ -1,12 +1,12 @@
 "use client";
 import { useState } from "react";
-import { Empty, Modal, Toggle, Top, since } from "@/components/ui";
+import { Empty, Icon, Modal, Toggle, Top, since } from "@/components/ui";
 import { del, patch, post } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import { useStore } from "@/lib/store";
 
 type Mode = "ask" | "safe" | "auto";
-export type Machine = { id: string; label: string; host: string; port: number; user: string; auth: "agent" | "key" | "password";
+export type Machine = { id: string; label: string; host: string; port: number; user: string; auth: "agent" | "key" | "password" | "local";
   hostKey: string | null; mode: Mode; everywhere: boolean; publicKey?: string | null; lastSeen: number | null; lastError: string | null; os: string | null; hasSecret: boolean };
 type Probe = { fingerprint: string; trusted: boolean; os: string | null; error?: string };
 
@@ -96,26 +96,40 @@ export default function MachinesPage() {
   const { data, reload } = useApi<Machine[]>("/api/machines", (e) => e.type.startsWith("machine."));
   const [adding, setAdding] = useState<Machine | true | null>(null);
   const [checking, setChecking] = useState<Machine | null>(null);
+  const hasLocal = data?.some((m) => m.auth === "local");
+  const addLocal = async () => {
+    try { const m = await post<Machine>("/api/machines", { id: "this-computer", auth: "local", mode: "ask" }); await post(`/api/machines/${m.id}/probe`); reload();
+      toast(`Connected ${m.label}. Every command asks you first; change that with the mode buttons.`); }
+    catch (e) { toast((e as Error).message); }
+  };
   return <>
-    <Top title="Remote machines" sub="Computers your agents and automations can reach over SSH">
+    <Top title="Remote machines" sub="Your own computer, plus servers your agents can reach over SSH">
+      {!hasLocal && <button className="btn" onClick={addLocal}><Icon name="terminal" size={13} />Use this computer</button>}
       <button className="btn pri" onClick={() => setAdding(true)}>+ Add a machine</button>
     </Top>
     <div className="page"><div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 340px", gap: 20, alignItems: "start", maxWidth: 1240 }}>
       <div className="col">
+        {data && !hasLocal && <div className="card pad local-cta">
+          <div className="local-ic"><Icon name="terminal" size={20} /></div>
+          <div style={{ flex: 1, minWidth: 0 }}><b>Connect the computer you're on</b>
+            <div className="hint">Let agents run commands on this computer directly: no SSH server, keys or ports. Every command asks you first, and Governance rules still apply.</div></div>
+          <button className="btn pri" onClick={addLocal}>Use this computer</button>
+        </div>}
         {data?.map((m) => <div key={m.id} className="card pad mcard">
           <div className="row" style={{ gap: 10 }}>
             <span className={`dot ${m.hostKey && !m.lastError ? "" : m.lastError ? "bad" : "off"}`} style={m.lastError ? { background: "var(--red)" } : undefined} />
-            <b style={{ fontSize: 14.5 }}>{m.label}</b><span className="mono muted" style={{ fontSize: 12 }}>{m.user}@{m.host}{m.port !== 22 ? `:${m.port}` : ""}</span>
+            <b style={{ fontSize: 14.5 }}>{m.label}</b><span className="mono muted" style={{ fontSize: 12 }}>{m.auth === "local" ? `${m.user} · runs directly, no SSH` : `${m.user}@${m.host}${m.port !== 22 ? `:${m.port}` : ""}`}</span>
             <span className="chip" style={{ marginLeft: "auto" }}>{m.id}</span>
           </div>
           <div className="hint">{!m.hostKey ? "Not trusted yet: check the connection and confirm its host key." : m.lastError ? `Last attempt failed: ${m.lastError}` : `${m.os ?? "Connected"}${m.lastSeen ? ` · seen ${since(m.lastSeen)}` : ""}`}
-            {" · "}{m.auth === "key" ? "SSH key" : m.auth === "password" ? "password" : "SSH agent"}{m.hostKey && <> · <span className="mono">{m.hostKey.slice(0, 22)}…</span></>}</div>
+            {" · "}{m.auth === "local" ? "this computer" : m.auth === "key" ? "SSH key" : m.auth === "password" ? "password" : "SSH agent"}{m.hostKey && m.auth !== "local" && <> · <span className="mono">{m.hostKey.slice(0, 22)}…</span></>}</div>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             <div className="seg">{MODES.map(([v, t, h]) => <button key={v} title={h} className={m.mode === v ? `on ${v === "ask" ? "ask" : ""}` : ""} onClick={async () => { await patch(`/api/machines/${m.id}`, { mode: v }); reload(); }}>{t}</button>)}</div>
             <span className="row" style={{ gap: 7, fontSize: 12.5 }} title="Off: only automations you pick can use it"><Toggle on={m.everywhere} label="Any squad" onChange={async (v) => { await patch(`/api/machines/${m.id}`, { everywhere: v }); reload(); toast(v ? `Every squad can now ask to use ${m.label}` : `Only automations you pick can use ${m.label}`); }} />Any squad</span>
             <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-              <button className="btn sm" onClick={() => setChecking(m)}>{m.hostKey ? "Check connection" : "Connect"}</button>
-              <button className="btn sm ghost" onClick={() => setAdding(m)}>Edit</button>
+              {m.auth === "local" ? <button className="btn sm" onClick={async () => { const p = await post<Probe>(`/api/machines/${m.id}/probe`); reload(); toast(p.error ? `Problem: ${p.error}` : `Working · ${p.os ?? ""}`); }}>Check</button>
+                : <button className="btn sm" onClick={() => setChecking(m)}>{m.hostKey ? "Check connection" : "Connect"}</button>}
+              {m.auth !== "local" && <button className="btn sm ghost" onClick={() => setAdding(m)}>Edit</button>}
               <button className="btn sm ghost danger" onClick={async () => { if (confirm(`Remove ${m.label}? Its stored key or password is deleted.`)) { await del(`/api/machines/${m.id}`); reload(); } }}>Remove</button>
             </span>
           </div>
@@ -139,7 +153,7 @@ export default function MachinesPage() {
             <li>It needs an SSH server: on Ubuntu/Debian, <span className="mono">sudo apt install openssh-server</span>. On macOS, turn on Remote Login. On Windows, add the OpenSSH Server feature.</li>
             <li>Same network: use its local IP (<span className="mono">hostname -I</span>).</li>
             <li>From anywhere: install <b>Tailscale</b> on both and use the machine's Tailscale name or 100.x address. No port forwarding needed.</li>
-            <li>The computer running V-Pie itself: host <span className="mono">localhost</span>.</li>
+            <li>The computer running V-Pie itself: use <b>Use this computer</b> above. No SSH needed.</li>
           </ul>
         </div>
       </div>

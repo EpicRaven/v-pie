@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { RemoteRoute } from "./providers.js";
+import { modelMeta, type RemoteRoute } from "./providers.js";
+import { netFetch } from "./net.js";
 
 /** Runs one agent turn on an OpenAI-compatible Chat Completions API.
  *  The agent loop speaks the Anthropic Messages shape; this translates the request (system, tool
@@ -61,14 +62,32 @@ export function fromOpenAI(body: any): Msg {
   return { content, stop_reason: stop_reason as any, usage };
 }
 
+/** Models that refused a reasoning-effort field once; we stop sending it to them until restart. */
+const noEffort = new Set<string>();
+/** The agent's effort as an OpenAI-style reasoning effort. Claude's xhigh/max have no equivalent, so they become "high". */
+export function effortFields(params: Params, r: RemoteRoute): Record<string, unknown> {
+  const e = (params as any).output_config?.effort as string | undefined;
+  const ref = `${r.provider.id}:${r.model}`;
+  if (!e || noEffort.has(ref) || modelMeta(ref).reasoning === false) return {};
+  const level = e === "low" || e === "medium" ? e : "high";
+  return r.provider.preset === "openrouter" ? { reasoning: { effort: level } } : { reasoning_effort: level };
+}
+
 export async function callOpenAI(params: Params, r: RemoteRoute): Promise<Msg> {
-  const res = await fetch(`${r.provider.baseUrl}/chat/completions`, {
-    method: "POST", signal: AbortSignal.timeout(10 * 60_000),
+  const send = (extra: Record<string, unknown>) => netFetch(`${r.provider.baseUrl}/chat/completions`, {
+    method: "POST",
     headers: { "content-type": "application/json", ...(r.key ? { authorization: `Bearer ${r.key}`, "api-key": r.key } : {}),
       ...(r.provider.preset === "openrouter" ? { "x-title": "V-Pie" } : {}) },
-    body: JSON.stringify(toOpenAI(params, r.model, r.tokensParam)),
-  });
-  const body: any = await res.json().catch(() => ({}));
+    body: JSON.stringify({ ...toOpenAI(params, r.model, r.tokensParam), ...extra }),
+  }, { timeoutMs: 10 * 60_000, retries: 3 });
+  const extra = effortFields(params, r);
+  let res = await send(extra);
+  let body: any = await res.json().catch(() => ({}));
+  // A model that doesn't take a reasoning effort says so with a 400/422: drop the field and ask again.
+  if ((res.status === 400 || res.status === 422) && Object.keys(extra).length && /reason|effort|unrecogni[sz]ed|unknown|not supported|extra/i.test(JSON.stringify(body))) {
+    noEffort.add(`${r.provider.id}:${r.model}`);
+    res = await send({}); body = await res.json().catch(() => ({}));
+  }
   if (!res.ok) {
     const m = body?.error?.message ?? body?.message ?? (typeof body?.error === "string" ? body.error : res.statusText);
     throw new ProviderError(res.status, `${r.provider.label} ${res.status}: ${m}`, res.headers, body);

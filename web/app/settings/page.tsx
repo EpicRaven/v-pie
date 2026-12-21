@@ -1,6 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Modal, modelLabel, Top } from "@/components/ui";
+import { ModelPicker } from "@/components/ModelPicker";
+import { ModelBrowser } from "@/components/ModelBrowser";
+import type { ModelInfo } from "@/lib/models";
 import { del, patch, post } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import { useStore } from "@/lib/store";
@@ -8,7 +11,7 @@ import { useStore } from "@/lib/store";
 type Kind = "anthropic" | "openai" | "anthropic-compatible";
 type Preset = { id: string; name: string; kind: Kind; group: string; baseUrl: string; keyUrl?: string; needsKey: boolean; note?: string };
 type Key = { id: string; preset: string; kind: Kind; label: string; baseUrl: string | null; last4: string; priceIn: number | null; priceOut: number | null; createdAt: number; models: number };
-type Model = { id: string; provider: string; providerLabel: string; displayName: string; maxInputTokens: number | null };
+type Model = ModelInfo;
 
 const GROUPS = ["Frontier labs", "Fast inference", "Routers & hubs", "Cloud", "Run locally", "Custom"];
 const KIND_LABEL: Record<Kind, string> = { anthropic: "Native", openai: "OpenAI-compatible", "anthropic-compatible": "Anthropic-compatible" };
@@ -71,19 +74,18 @@ export default function SettingsPage() {
   const llm = agents.filter((a) => a.kind === "llm");
   const presetOf = (id: string) => presets?.find((p) => p.id === id);
 
-  // Model choices, grouped by provider. Claude's three are always offered (they're the defaults).
-  const groups = useMemo(() => {
-    const g = new Map<string, Model[]>();
-    for (const m of models ?? []) g.set(m.providerLabel, [...(g.get(m.providerLabel) ?? []), m]);
-    if (!g.has("Anthropic")) g.set("Anthropic", CLAUDE.map((id) => ({ id, provider: "anthropic", providerLabel: "Anthropic", displayName: id, maxInputTokens: null })));
-    return [...g.entries()].sort(([a], [b]) => (a === "Anthropic" ? -1 : b === "Anthropic" ? 1 : a.localeCompare(b)));
+  // Everything the pickers offer. Claude's defaults are always there, even before a key fetches the full list.
+  const pickable = useMemo<Model[]>(() => {
+    const ms = models ?? [];
+    const claude = CLAUDE.filter((id) => !ms.some((m) => m.id === id)).map((id) => ({ id, provider: "anthropic", providerLabel: "Anthropic", displayName: modelLabel(id), maxInputTokens: 1_000_000, tools: true, vision: true, reasoning: true }));
+    return [...claude, ...ms];
   }, [models]);
-  const ModelSelect = ({ value, onChange }: { value: string; onChange: (v: string) => void }) =>
-    <select className="in" style={{ padding: "4px 8px", maxWidth: 300 }} value={value} onChange={(e) => onChange(e.target.value)}>
-      {!value && <option value="">Choose a model…</option>}
-      {!groups.some(([, ms]) => ms.some((m) => m.id === value)) && value && <option value={value}>{modelLabel(value)}</option>}
-      {groups.map(([label, ms]) => <optgroup key={label} label={label}>{ms.map((m) => <option key={m.id} value={m.id}>{modelLabel(m.id)}</option>)}</optgroup>)}
-    </select>;
+  const inUse = useMemo(() => new Set(llm.map((a) => a.model)), [llm]);
+  const useFor = async (agentId: string, model: string) => {
+    if (agentId === "*") { const r = await post<{ changed: number }>("/api/agents/use-model", { model }); toast(`${r.changed} agents now use ${modelLabel(model)}`); }
+    else { await patch(`/api/agents/${agentId}`, { model }); toast(`${llm.find((a) => a.id === agentId)?.name} now uses ${modelLabel(model)}`); }
+    reloadAgents();
+  };
 
   const refresh = async (provider?: string) => {
     setBusy(provider ?? "all");
@@ -126,31 +128,30 @@ export default function SettingsPage() {
         <div className="sec-t">Model per agent <span className="r">changing a model creates a new agent version</span></div>
         <div className="row pv-all">
           <span>Use one model for every agent</span>
-          <ModelSelect value={all} onChange={setAll} />
+          <ModelPicker models={pickable} value={all} onChange={setAll} inUse={inUse} width={320} />
           <button className="btn sm pri" disabled={!all} onClick={async () => { if (!confirm(`Move every agent to ${modelLabel(all)}?`)) return; const r = await post<{ changed: number }>("/api/agents/use-model", { model: all }); reloadAgents(); toast(`${r.changed} agents now use ${modelLabel(all)}`); }}>Apply</button>
           {!k?.anthropic && mode !== "mock" && <span className="hint">No Anthropic key: agents on Claude models won't run until you move them.</span>}
         </div>
         <table className="tbl"><thead><tr><th>Agent</th><th>Role</th><th>Model</th><th>Effort</th></tr></thead><tbody>
           {llm.map((a) => <tr key={a.id}><td><b>{a.name}</b></td><td className="ink2">{a.role}</td>
-            <td><ModelSelect value={a.model} onChange={async (v) => { await patch(`/api/agents/${a.id}`, { model: v }); reloadAgents(); }} /></td>
-            <td><select className="in" style={{ padding: "4px 8px" }} value={a.effort} disabled={!a.model.startsWith("claude-")} title={a.model.startsWith("claude-") ? "" : "Effort applies to Claude models"}
-              onChange={async (e) => { await patch(`/api/agents/${a.id}`, { effort: e.target.value }); reloadAgents(); }}>
-              {["low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}</select></td></tr>)}</tbody></table>
+            <td><ModelPicker models={pickable} value={a.model} onChange={(v) => useFor(a.id, v)} inUse={inUse} /></td>
+            <td>{(() => {
+              const claude = a.model.startsWith("claude-"), meta = pickable.find((m) => m.id === a.model), none = !claude && meta?.reasoning === false;
+              const levels = claude ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high"];
+              return <select className="in" style={{ padding: "4px 8px" }} value={none ? "" : claude || levels.includes(a.effort) ? a.effort : "high"} disabled={none}
+                title={none ? "This model has no reasoning effort setting" : claude ? "How hard the model thinks before answering" : "Sent as reasoning_effort. Models that don't support it just ignore it."}
+                onChange={async (e) => { await patch(`/api/agents/${a.id}`, { effort: e.target.value }); reloadAgents(); toast(`${a.name}: effort ${e.target.value}`); }}>
+                {none && <option value="">n/a</option>}{levels.map((x) => <option key={x}>{x}</option>)}</select>;
+            })()}</td></tr>)}</tbody></table>
       </div>
 
       <div className="card pad">
-        <div className="sec-t">Available models <span className="r">{models?.length ?? 0} from your providers</span></div>
+        <div className="sec-t">Available models <span className="r">{models?.length ?? 0} from your providers · ★ pins a model to the top of every picker</span></div>
         {!models?.length && <div className="hint">No models fetched yet. Add a provider; the list comes from its own models endpoint.</div>}
-        {groups.filter(([label]) => (models ?? []).some((m) => m.providerLabel === label)).map(([label, ms]) => {
-          const pid = ms[0].provider;
-          return <details key={label} className="pv-models" open={ms.length <= 12}>
-            <summary><b>{label}</b> <span className="muted">{ms.length} model{ms.length === 1 ? "" : "s"}</span></summary>
-            <div className="pv-chips">{ms.map((m) => <span key={m.id} className="chip mono" title={m.id}>{m.id.replace(/^key_[^:]+:/, "")}{m.maxInputTokens ? <span className="muted"> · {Math.round(m.maxInputTokens / 1000)}k</span> : null}</span>)}</div>
-            {pid !== "anthropic" && <form className="row" style={{ gap: 6, marginTop: 8 }} onSubmit={async (e) => { e.preventDefault(); try { setModels(await post("/api/models/manual", { provider: pid, model: manual[pid] })); setManual({ ...manual, [pid]: "" }); } catch (er) { toast((er as Error).message); } }}>
-              <input className="in mono" style={{ maxWidth: 320, padding: "5px 10px", fontSize: 12 }} placeholder="Add a model id by hand" value={manual[pid] ?? ""} onChange={(e) => setManual({ ...manual, [pid]: e.target.value })} />
-              <button className="btn sm" disabled={!manual[pid]?.trim()}>Add</button></form>}
-          </details>; })}
-        {keys.filter((x) => x.kind !== "anthropic" && !x.models).map((x) => <div key={x.id} className="pv-models"><b>{x.label}</b> <span className="muted">no models listed</span>
+        {!!models?.length && <ModelBrowser models={pickable} agents={llm} onUse={useFor}
+          providers={keys.filter((x) => x.kind !== "anthropic").map((x) => ({ id: x.id, label: x.label }))}
+          onAddManual={async (provider, model) => { try { setModels(await post("/api/models/manual", { provider, model })); reload(); toast(`${model} added`); } catch (er) { toast((er as Error).message); } }} />}
+        {!models?.length && keys.filter((x) => x.kind !== "anthropic" && !x.models).map((x) => <div key={x.id} className="pv-models"><b>{x.label}</b> <span className="muted">no models listed</span>
           <form className="row" style={{ gap: 6, marginTop: 8 }} onSubmit={async (e) => { e.preventDefault(); try { setModels(await post("/api/models/manual", { provider: x.id, model: manual[x.id] })); setManual({ ...manual, [x.id]: "" }); reload(); } catch (er) { toast((er as Error).message); } }}>
             <input className="in mono" style={{ maxWidth: 320, padding: "5px 10px", fontSize: 12 }} placeholder="Model id, e.g. llama3.1:8b" value={manual[x.id] ?? ""} onChange={(e) => setManual({ ...manual, [x.id]: e.target.value })} />
             <button className="btn sm" disabled={!manual[x.id]?.trim()}>Add</button></form></div>)}

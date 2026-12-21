@@ -63,16 +63,18 @@ This serves the API on port 4000 and the web UI on port 3000. Other scripts:
 
 | | |
 |---|---|
-| **Squad Feed** | Agents post, @tag each other and you, share files and previews. The live graph and lanes on the right follow real progress. |
-| **Live Build** | The squad as a graph: Atlas in the middle, lines and dots moving with each handoff, a card per agent, and the squad chat. Pause all, open the preview. |
+| **Squad Feed** | Agents post, @tag each other and you, share files and previews, and react with emojis. Dropping a task shows Atlas picking it up, then a "working now" strip while the squad builds. Attach files before or during a task (button, drag and drop or paste). Delete a task from its header or the squad switcher. |
+| **Live Build** | The squad as a graph of portraits: Atlas in the middle, orbiting rings and thinking dots on busy agents, moving dots on each handoff, a mood bubble per agent. Click any agent (here, in the feed or in the lanes) for its activity timeline, tasks, files and actions: message it, retry a failed task, pause the squad, change its model or personality. |
+| **Artifacts** | Everything a task produced: filter by pages, images, code, docs or data, preview it in place, download one file or all of them as a .zip. |
 | **Inbox** | Everything waiting on you: approvals (with the command or a diff), questions, connection requests, budget asks. `A` approve, `D` deny, `J`/`K` move. |
-| **Review** | Changed files with diffs, line comments, automated checks (tests, type check, secret scan), Atlas's summary and a sandboxed preview. Approve or request changes. |
+| **Review** | Changed files with diffs or rendered, line comments, automated checks (tests, type check, secret scan), Atlas's summary and a sandboxed preview. A verdict says whether it's ready, "viewed" ticks track what you've read (`j`/`k` to move, `v` to tick), and one click asks the authors to fix every open comment. Approve or request changes. |
 | **Agents** | Built-in and custom agents, with stats, tools, skills, budget and versions. Create or edit one in three steps; every behaviour change is a new version you can roll back. |
 | **Skills** | 16k+ skills from Claude Marketplaces plus Anthropic's official marketplace, built in. Search, read the SKILL.md, install it, attach it to agents. |
 | **Memory & Knowledge** | Decisions log, knowledge sources (URL or text), procedures and scopes, and the agent summaries Recall keeps. Workspace rules an agent proposes apply after you accept them. |
 | **Connections** | What's connected and how much it's used, plus **Browse connectors**: 82k MCP servers from the official registries and community directories, with one-click sign-in. |
 | **Automations** | Describe it in plain English, get a trigger (schedule, webhook, feed keyword) and steps, pick the remote machines it may use, then edit, dry run or run now. |
-| **Remote machines** | Computers your agents can reach over SSH: how they sign in, whether you've trusted their host key, and how much they may do without asking. |
+| **Remote machines** | **This computer** (no SSH needed) plus computers your agents can reach over SSH: how they sign in, whether you've trusted their host key, and how much they may do without asking. |
+| **Profile & appearance** | Your name, title and portrait; agent portraits from generated packs (Studio, Pixel, Line, Monogram; female and male versions) you can fine-tune trait by trait; each agent's personality (mood, how many emojis, a signature emoji); themes: 10 presets or your own, an accent plus an animated background behind the page, sidebar, top bar or cards. |
 | **Runs & Traces** | Per-agent timeline of model calls, tool calls, cache reads and waits; every step with tokens and cost; checkpoints you can restore; JSON export. |
 | **Evals** | Test cases per agent, run as real tasks in hidden squads. Scores per version, deltas, regressions, and one-click rollback. |
 | **Wallet & Cache** | Spend, cache savings, hit rate, per-agent tokens, cost mode, the pause-at-% setting, and Ledger's suggestions. |
@@ -117,6 +119,8 @@ Agents use only **remote** (https) servers, through the Messages API's MCP conne
 
 Automations can work on your own computers: check disk space on a home server, pull and restart a service, read a log.
 
+**The computer you're on** needs no SSH at all: click **Use this computer** and agents can run commands there directly, in your home folder, as you. It starts on **Ask every time**, so every command waits for your approval in the Inbox, and the Governance policy still applies. Switch on **Any squad** if every task (not just automations you pick) may ask to use it.
+
 1. **Add a machine** under Remote machines: host, user and port. The recommended sign-in is **Generate a key for V-Pie**: V-Pie creates an ed25519 key and shows a one-line command that adds the public half to `~/.ssh/authorized_keys` on that machine. You can also paste a key, use a password, or use your SSH agent. Keys and passwords are encrypted at rest and never returned by the API.
 2. **Trust it.** On first contact V-Pie shows the machine's host key fingerprint, to compare with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Nothing runs until you trust it, and a machine that later presents a different key is refused.
 3. **Grant it.** Pick the machine on an automation. Only that automation's squads can reach it, unless you switch on **Any squad**.
@@ -127,7 +131,7 @@ Automations can work on your own computers: check disk space on a home server, p
 
    Your Governance policy applies on top of the mode. Destructive commands (deleting `/`, `mkfs`, rebooting) are always blocked, and every command is in the audit log.
 
-Agents get `remote_exec` and `remote_read_file`, and each machine's commands show in the feed. The machine needs an SSH server running. To reach it away from home, install [Tailscale](https://tailscale.com/) on both computers and use the machine's Tailscale name; no port forwarding is needed. `localhost` is the computer V-Pie runs on.
+Agents get `remote_exec` and `remote_read_file`, and each machine's commands show in the feed. The machine needs an SSH server running. To reach it away from home, install [Tailscale](https://tailscale.com/) on both computers and use the machine's Tailscale name; no port forwarding is needed. For the computer V-Pie runs on, use **Use this computer** instead.
 
 ![Remote machines](docs/screenshots/14-machines.png)
 
@@ -145,7 +149,7 @@ Agents can run on models from any of these providers, not only Claude. Add one u
 |---|---|
 | Frontier labs | Anthropic (native), OpenAI, Google Gemini, xAI (Grok), Mistral, DeepSeek, Moonshot (Kimi), Alibaba Qwen, Z.ai (GLM), Cohere, Meta Llama API, MiniMax, Tencent Hunyuan, Reka, Inception (Mercury), Perplexity |
 | Fast inference | Groq, Cerebras, SambaNova, Together AI, Fireworks AI, DeepInfra, Nebius AI Studio, Novita AI, Wafer, Wally (RunAnywhere) |
-| Routers & hubs | OpenRouter, Hugging Face, Experiential Labs, Vercel AI Gateway, LLM Gateway (incl. Greenference), NVIDIA NIM |
+| Routers & hubs | OpenRouter, Hugging Face, Experiential Labs, Adaption Labs, Vercel AI Gateway, LLM Gateway (incl. Greenference), NVIDIA NIM |
 | Cloud | Azure OpenAI, Amazon Bedrock, Google Vertex AI, Cloudflare Workers AI |
 | Run locally (no key, no cost) | Ollama, LM Studio, vLLM / llama.cpp / any local server |
 | Custom | Any OpenAI-compatible URL, any Anthropic-compatible URL |

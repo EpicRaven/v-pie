@@ -1,6 +1,7 @@
+import { personaLine } from "./appearance.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { getAgent, llmAgents } from "./agents.js";
-import { emit } from "./bus.js";
+import { deletedSquads, emit } from "./bus.js";
 import { config } from "./config.js";
 import { mcpServersForRequest } from "./connections.js";
 import { db } from "./db.js";
@@ -59,7 +60,8 @@ function identity(agent: AgentDef): string {
     .map((s) => `- ${s!.name}: ${s!.description.slice(0, 300)}`);
   return `Your identity: ${agent.name} (id: ${agent.id}), role: ${agent.role}.\n${agent.prompt}` +
     (agent.tasks?.length ? `\nYou claim work like: ${agent.tasks.join(", ")}.` : "") +
-    (skills.length ? `\n\nYour skills (load one with use_skill before work it covers):\n${skills.join("\n")}` : "");
+    (skills.length ? `\n\nYour skills (load one with use_skill before work it covers):\n${skills.join("\n")}` : "") +
+    ((p) => (p ? `\n\n${p}` : ""))(personaLine(agent.id));
 }
 
 /** Long file bodies don't belong in the event log; the file history keeps them. */
@@ -72,7 +74,10 @@ function trimInput(input: unknown) {
 /** Pause all: agents finish their current step, then wait here. */
 async function waitWhilePaused(squadId: string) {
   while ((db.prepare("SELECT paused FROM squads WHERE id = ?").get(squadId) as any)?.paused) await new Promise((r) => setTimeout(r, 500));
+  if (deletedSquads.has(squadId)) throw new SquadDeleted();
 }
+/** Thrown inside a running agent when you delete its squad: the job just ends. */
+export class SquadDeleted extends Error { constructor() { super("squad deleted"); } }
 
 const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
 
@@ -194,6 +199,7 @@ export async function runJob(job: Job): Promise<void> {
       if (stop) break;
     }
   } catch (e) {
+    if (e instanceof SquadDeleted || deletedSquads.has(job.squadId)) return;
     const msg = e instanceof Anthropic.APIError ? `API error ${e.status}: ${e.message}` : (e as Error).message; // ProviderError messages already name the provider
     emit(job.squadId, "agent.error", agent.id, { error: msg });
     if (job.taskId && getTask(job.taskId)?.status !== "done") updateTask(job.taskId, { status: "failed" }, agent.id, msg);

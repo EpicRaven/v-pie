@@ -1,3 +1,4 @@
+import { getPersona } from "./appearance.js";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import fs from "node:fs";
@@ -61,7 +62,9 @@ app.post<{ Body: { squadId: string; text: string } }>("/api/posts", async (req, 
   const { squadId, text } = req.body ?? ({} as any);
   if (!squadId || !text?.trim()) return reply.code(400).send({ error: "squadId and text are required" });
   const mentions = parseMentions(text);
-  emit(squadId, "post", "you", { text, mentions });
+  const ev = emit(squadId, "post", "you", { text, mentions });
+  // Tagged agents with a persona that uses emojis acknowledge right away (no model call).
+  for (const m of mentions) { const p = getPersona(m); if (p && p.emoji !== "off" && ev?.id) emit(squadId, "reaction", m, { to: ev.id, emoji: p.signature || "👀" }); }
   onMentions(squadId, "you", text, mentions, null);
   return { ok: true };
 });
@@ -117,9 +120,9 @@ app.post<{ Body: AddProvider }>("/api/settings/keys", async (req, reply) => {
   } catch (e) {
     const msg = (e as Error).message;
     // Wrong key or no such endpoint: don't keep it. Anything else (no /models list): keep it and let you add model ids.
-    if (preset.kind === "anthropic" || /\b(401|403|404)\b|unauthor|invalid.*key|ECONNREFUSED|fetch failed|ENOTFOUND/i.test(msg)) {
+    if (preset.kind === "anthropic" || /\b(401|403|404)\b|unauthor|invalid.*key|ECONNREFUSED|fetch failed|ENOTFOUND|Couldn't reach/i.test(msg)) {
       deleteKey(k.id);
-      return reply.code(400).send({ error: /ECONNREFUSED|fetch failed/i.test(msg) ? `Couldn't reach ${k.baseUrl ?? preset.name}. Is it running?` : `The provider rejected it: ${msg}` });
+      return reply.code(400).send({ error: /Couldn't reach/.test(msg) ? msg.replace(/^.*?(Couldn't reach)/, "$1") : /ECONNREFUSED|fetch failed/i.test(msg) ? `Couldn't reach ${k.baseUrl ?? preset.name}. Is it running?` : `The provider rejected it: ${msg}` });
     }
     audit("key.added", "you", { provider: preset.id, last4: k.last4 });
     return { key: getProvider(k.id), models: listModels(), found: 0, warning: `Saved, but its model list didn't load (${msg}). Add model ids by hand.` };

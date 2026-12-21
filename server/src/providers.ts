@@ -3,6 +3,7 @@ import { config } from "./config.js";
 import { db, uid } from "./db.js";
 import { presetOf, type ProviderKind } from "./provider-catalog.js";
 import { decrypt, encrypt } from "./secrets.js";
+import { netFetch } from "./net.js";
 
 /** Model providers you add from Models & Keys. Anthropic models keep their plain ids ("claude-…");
  *  models from any other provider are stored as "<providerId>:<model>" so two providers can offer
@@ -94,8 +95,40 @@ export function routeFor(modelRef: string): Route {
 export const isAnthropicModel = (ref: string) => routeFor(ref).kind === "anthropic";
 export const compatClient = (r: RemoteRoute) => new Anthropic({ apiKey: r.key || "none", baseURL: r.provider.baseUrl! });
 
-const insModel = () => db.prepare(`INSERT INTO models (id, provider, display_name, max_input_tokens, fetched_at) VALUES (?,?,?,?,?)
-  ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, max_input_tokens = excluded.max_input_tokens, fetched_at = excluded.fetched_at`);
+try { db.exec("ALTER TABLE models ADD COLUMN meta TEXT"); } catch { /* exists */ }
+
+/** What a provider tells us about a model, normalised. Prices are USD per million tokens. Unknown stays undefined. */
+export interface ModelMeta { priceIn?: number; priceOut?: number; free?: boolean; tools?: boolean; vision?: boolean; reasoning?: boolean;
+  maxOutput?: number; created?: number; owner?: string; description?: string }
+const CLAUDE: Record<string, ModelMeta> = {
+  "claude-opus-5-5": { priceIn: 4, priceOut: 20 }, "claude-sonnet-5-5": { priceIn: 2, priceOut: 10 }, "claude-haiku-5-5": { priceIn: 0.1, priceOut: 0.5 },
+  "claude-fable-5-2": { priceIn: 8, priceOut: 40 }, "claude-opus-5": { priceIn: 5, priceOut: 25 }, "claude-sonnet-5": { priceIn: 2, priceOut: 10 },
+};
+const claudeMeta = (id: string): ModelMeta => ({ ...CLAUDE[id], tools: true, vision: true, reasoning: true, owner: "anthropic" });
+
+const insModel = () => db.prepare(`INSERT INTO models (id, provider, display_name, max_input_tokens, fetched_at, meta) VALUES (?,?,?,?,?,?)
+  ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, max_input_tokens = COALESCE(excluded.max_input_tokens, models.max_input_tokens),
+    fetched_at = excluded.fetched_at, meta = COALESCE(excluded.meta, models.meta)`);
+
+const perM = (v: unknown) => { const n = Number(v); return v === undefined || v === null || v === "" || !Number.isFinite(n) || n < 0 ? undefined : +(n * 1e6).toFixed(6); };
+/** OpenRouter-style and plain OpenAI-style /models entries both land here. */
+function metaOf(m: any): ModelMeta {
+  const params: string[] = m.supported_parameters ?? [];
+  const inMods: string[] = m.architecture?.input_modalities ?? m.input_modalities ?? [];
+  const priceIn = perM(m.pricing?.prompt ?? m.pricing?.input), priceOut = perM(m.pricing?.completion ?? m.pricing?.output);
+  const id = String(m.id ?? "");
+  return {
+    priceIn, priceOut,
+    free: /:free$/.test(id) || (priceIn === 0 && priceOut === 0) || undefined,
+    tools: params.length ? params.includes("tools") : m.capabilities?.tools ?? m.supports_tools ?? m.capabilities?.function_calling ?? undefined,
+    vision: inMods.length ? inMods.includes("image") : m.capabilities?.vision ?? undefined,
+    reasoning: params.length ? params.includes("reasoning") || params.includes("include_reasoning") : m.capabilities?.reasoning ?? undefined,
+    maxOutput: m.top_provider?.max_completion_tokens ?? m.max_output_tokens ?? m.max_completion_tokens ?? undefined,
+    created: typeof m.created === "number" ? (m.created > 1e12 ? m.created : m.created * 1000) : undefined,
+    owner: m.owned_by && m.owned_by !== "system" && m.owned_by !== "openai-internal" ? String(m.owned_by) : id.includes("/") ? id.split("/")[0] : undefined,
+    description: typeof m.description === "string" ? m.description.slice(0, 300) : undefined,
+  };
+}
 
 /** Fetch the models a provider offers and store them for the model pickers. No id: every provider. */
 export async function fetchModels(providerId?: string) {
@@ -104,31 +137,34 @@ export async function fetchModels(providerId?: string) {
   const doAnthropic = !providerId ? hasAnthropic() : targets[0]?.kind === "anthropic";
   if (doAnthropic) {
     try {
-      for await (const m of anthropicClient().models.list()) insModel().run(m.id, "anthropic", m.display_name, (m as any).max_input_tokens ?? null, Date.now());
+      for await (const m of anthropicClient().models.list()) insModel().run(m.id, "anthropic", m.display_name, (m as any).max_input_tokens ?? null, Date.now(),
+        JSON.stringify({ ...claudeMeta(m.id), created: m.created_at ? Date.parse(m.created_at) : undefined, maxOutput: (m as any).max_tokens ?? undefined }));
     } catch (e) { errors.push(`Anthropic: ${(e as Error).message}`); }
   }
   for (const p of targets.filter((t) => t.kind !== "anthropic")) {
     try {
       const ids = await listRemoteModels(p);
-      for (const m of ids) insModel().run(`${p.id}:${m.id}`, p.id, m.name ?? m.id, m.ctx ?? null, Date.now());
+      for (const m of ids) insModel().run(`${p.id}:${m.id}`, p.id, m.name ?? m.id, m.ctx ?? null, Date.now(), m.meta ? JSON.stringify(m.meta) : null);
     } catch (e) { errors.push(`${p.label}: ${(e as Error).message}`); }
   }
   if (errors.length && providerId) throw new Error(errors.join("; "));
   return listModels();
 }
 
-async function listRemoteModels(p: ProviderKey): Promise<{ id: string; name?: string; ctx?: number }[]> {
+async function listRemoteModels(p: ProviderKey): Promise<{ id: string; name?: string; ctx?: number; meta?: ModelMeta }[]> {
   const key = keyOf(p.id);
   if (p.kind === "anthropic-compatible") {
     const out: { id: string; name?: string }[] = [];
-    for await (const m of compatClient({ kind: "anthropic-compatible", model: "", provider: p, key, tokensParam: "max_tokens" }).models.list()) out.push({ id: m.id, name: m.display_name });
+    for await (const m of compatClient({ kind: "anthropic-compatible", model: "", provider: p, key, tokensParam: "max_tokens" }).models.list())
+      out.push({ id: m.id, name: m.display_name, meta: { created: m.created_at ? Date.parse(m.created_at) : undefined } } as any);
     return out;
   }
-  const r = await fetch(`${p.baseUrl}/models`, { headers: { ...(key ? { authorization: `Bearer ${key}`, "api-key": key } : {}) }, signal: AbortSignal.timeout(20_000) });
+  const r = await netFetch(`${p.baseUrl}/models`, { headers: { ...(key ? { authorization: `Bearer ${key}`, "api-key": key } : {}) } }, { timeoutMs: 20_000 });
   const body: any = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`HTTP ${r.status}: ${body?.error?.message ?? body?.message ?? r.statusText}`);
   const list: any[] = Array.isArray(body) ? body : body.data ?? body.models ?? [];
-  return list.map((m) => ({ id: String(m.id ?? m.name ?? "").replace(/^models\//, ""), name: m.display_name ?? m.name, ctx: m.context_length ?? m.context_window ?? m.max_model_len ?? undefined }))
+  return list.map((m) => ({ id: String(m.id ?? m.name ?? "").replace(/^models\//, ""), name: m.display_name ?? m.name,
+    ctx: m.context_length ?? m.context_window ?? m.max_model_len ?? m.inputTokenLimit ?? undefined, meta: metaOf(m) }))
     .filter((m) => m.id).slice(0, 2000);
 }
 
@@ -137,8 +173,13 @@ export function addModelManually(providerId: string, model: string) {
   const p = getProvider(providerId);
   if (!p || p.kind === "anthropic") throw new Error("pick a non-Anthropic provider");
   if (!/^[\w./:@+-]{1,200}$/.test(model)) throw new Error("model id has unexpected characters");
-  insModel().run(`${p.id}:${model}`, p.id, model, null, Date.now());
+  insModel().run(`${p.id}:${model}`, p.id, model, null, Date.now(), null);
   return listModels();
+}
+
+export function modelMeta(ref: string): ModelMeta {
+  const row = db.prepare("SELECT meta FROM models WHERE id = ?").get(ref) as { meta: string | null } | undefined;
+  try { return row?.meta ? JSON.parse(row.meta) : {}; } catch { return {}; }
 }
 
 export function setProviderPrices(id: string, priceIn: number | null, priceOut: number | null) {
@@ -148,13 +189,24 @@ export function setProviderPrices(id: string, priceIn: number | null, priceOut: 
 export function priceFor(modelRef: string): { in: number; out: number; read: number } | null {
   if (!modelRef.startsWith("key_")) return null;
   const p = getProvider(modelRef.slice(0, modelRef.indexOf(":")));
-  if (!p || p.priceIn === null || p.priceOut === null) return null;
+  if (!p) return null;
+  const row = db.prepare("SELECT meta FROM models WHERE id = ?").get(modelRef) as { meta: string | null } | undefined;
+  const m: ModelMeta = row?.meta ? JSON.parse(row.meta) : {};
+  if (p.priceIn === null || p.priceOut === null) {
+    if (m.priceIn === undefined || m.priceOut === undefined) return null;
+    return { in: m.priceIn, out: m.priceOut, read: m.priceIn / 2 };   // provider-reported price, unless you set your own
+  }
   return { in: p.priceIn, out: p.priceOut, read: p.priceIn / 2 };
 }
 
 export function listModels() {
-  const names = new Map(listKeys().map((k) => [k.id, k.label]));
-  return (db.prepare("SELECT id, provider, display_name, max_input_tokens, fetched_at FROM models ORDER BY provider, id").all() as any[])
-    .map((r) => ({ id: r.id, provider: r.provider, providerLabel: r.provider === "anthropic" ? "Anthropic" : names.get(r.provider) ?? r.provider,
-      displayName: r.display_name, maxInputTokens: r.max_input_tokens, fetchedAt: r.fetched_at }));
+  const keys = listKeys(), names = new Map(keys.map((k) => [k.id, k.label]));
+  const freeProv = new Set(keys.filter((k) => k.priceIn === 0 && k.priceOut === 0).map((k) => k.id));
+  return (db.prepare("SELECT id, provider, display_name, max_input_tokens, fetched_at, meta FROM models ORDER BY provider, id").all() as any[])
+    .map((r) => {
+      const meta: ModelMeta = r.provider === "anthropic" ? { ...claudeMeta(r.id), ...(r.meta ? JSON.parse(r.meta) : {}) } : r.meta ? JSON.parse(r.meta) : {};
+      const local = freeProv.has(r.provider);
+      return { id: r.id, provider: r.provider, providerLabel: r.provider === "anthropic" ? "Anthropic" : names.get(r.provider) ?? r.provider,
+        displayName: r.display_name, maxInputTokens: r.max_input_tokens, fetchedAt: r.fetched_at, ...meta, ...(local ? { free: true, priceIn: 0, priceOut: 0 } : {}) };
+    });
 }

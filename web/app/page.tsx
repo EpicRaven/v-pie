@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Graph, useHandoffs, useLanes } from "@/components/Graph";
 import { InboxActions } from "@/components/InboxActions";
 import { ago, Avatar, Bar, Empty, Icon, Rich, StatusChip, Top, usd, useNames } from "@/components/ui";
 import { post, previewUrl, type InboxItem, type Task, type VEvent } from "@/lib/api";
 import { useSquad, useTick } from "@/lib/live";
 import { useStore } from "@/lib/store";
+import { REACTIONS } from "@/lib/mood";
 
 const IMG = /\.(svg|png|jpe?g|gif|webp)$/i;
 const EXAMPLES = [
@@ -17,7 +18,7 @@ const EXAMPLES = [
 
 export default function FeedPage() {
   useTick(10_000);
-  const { squadId, setSquadId, squad: meta, agentMap } = useStore();
+  const { squadId, setSquadId, squad: meta, agentMap, deleteSquad, openAgent } = useStore();
   const { events, tasks, squad, cost } = useSquad(squadId);
   const lanes = useLanes(tasks, events);
   const handoffs = useHandoffs(events);
@@ -51,7 +52,9 @@ export default function FeedPage() {
       <span className="chip c-out"><span className={`live-dot ${status === "building" ? "" : "idle"}`} style={{ width: 6, height: 6, marginRight: 3 }} />{status}</span>
     </>}>
       <input className="search" placeholder="Search posts, agents, files…" value={q} onChange={(e) => setQ(e.target.value)} />
-      {active.length > 0 && <div className="stack">{active.slice(0, 5).map((a) => <Avatar key={a} id={a} size="sm" />)}</div>}
+      {active.length > 0 && <div className="stack">{active.slice(0, 5).map((a) => <Avatar key={a} id={a} size="sm" live />)}</div>}
+      {squad && <button className="btn sm ghost danger icon-btn" title={squad.status === "done" ? "Delete this task" : "Stop and delete this task"} onClick={() => deleteSquad(squad)}>
+        <Icon name="trash" size={14} /> Delete</button>}
     </Top>
     <div className="feedwrap">
       <section className="feed">
@@ -60,6 +63,8 @@ export default function FeedPage() {
           <div style={{ margin: "6px 0 14px" }}>Atlas breaks it down, the squad claims the pieces and you watch it build here.</div>
           <div className="col" style={{ gap: 8, alignItems: "center" }}>{EXAMPLES.map((x) => <ExampleButton key={x} text={x} onNew={setSquadId} />)}</div>
         </Empty></div>}
+        {!q && squad && <Launch events={events} lanes={lanes} done={squad.status === "done"} />}
+        {!q && <WorkingNow lanes={lanes} name={name} />}
         {shown.map((it) => <div key={it.key} className="rise">{it.node}</div>)}
         {squadId && !items.length && <div className="card pad"><Empty title="Loading the squad…" /></div>}
       </section>
@@ -72,10 +77,10 @@ export default function FeedPage() {
           <b style={{ fontSize: 13.5 }}>Lanes</b>
           {squadId && <Link href="/build/" className="btn sm ghost">Open Live Build <Icon name="arrow" size={13} /></Link>}
         </div>
-        {lanes.filter((l) => l.id !== "atlas" && (l.tasks.length || l.state !== "idle")).map((l) => <div key={l.id} className="lane">
-          <Avatar id={l.id} size="sm" />
-          <div className="info"><b>{name(l.id)}</b><div>{l.activity || "—"}</div></div>
-          <div style={{ width: 90 }}><Bar value={l.progress} tone={l.state === "waiting" ? "coral" : l.state === "done" ? "green" : ""} /></div>
+        {lanes.filter((l) => l.id !== "atlas" && (l.tasks.length || l.state !== "idle")).map((l) => <div key={l.id} className={`lane clickable ${l.state}`} role="button" tabIndex={0} onClick={() => openAgent(l.id)} title="Activity and options">
+          <Avatar id={l.id} size="sm" live={l.state === "working"} wait={l.state === "waiting"} />
+          <div className="info"><b>{name(l.id)}{l.state === "working" && <Dots />}</b><div>{l.activity || "—"}</div></div>
+          <div style={{ width: 90 }} className={l.state === "working" ? "bar-run" : ""}><Bar value={l.progress} tone={l.state === "waiting" ? "coral" : l.state === "done" ? "green" : ""} /></div>
           <div className="pct">{Math.round(l.progress)}%</div>
         </div>)}
         {!lanes.some((l) => l.tasks.length) && <div className="hint">No lanes yet.</div>}
@@ -90,6 +95,40 @@ export default function FeedPage() {
   </>;
 }
 
+/** The first moments of a squad: received → Atlas planning → specialists at work. Hands over to WorkingNow. */
+function Launch({ events, lanes, done }: { events: VEvent[]; lanes: ReturnType<typeof useLanes>; done: boolean }) {
+  const planned = events.some((e) => e.type === "plan.created");
+  const working = lanes.some((l) => l.id !== "atlas" && (l.state === "working" || l.state === "done"));
+  if (done || working) return null;
+  const stage = planned ? 2 : 1;
+  const steps = ["Task received", "Atlas is planning the work", "Handing pieces to the squad"];
+  return <div className="card launch" role="status">
+    <div className="launch-orb"><Avatar id="atlas" live /><i /><i /><i /></div>
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <b>{planned ? "Plan ready · starting the squad" : "Got it · Atlas is reading your task"}<Dots /></b>
+      <ol className="launch-steps">{steps.map((st, i) => <li key={st} className={i < stage ? "done" : i === stage ? "now" : ""}>
+        <span className="ls-dot">{i < stage ? "✓" : ""}</span>{st}</li>)}</ol>
+    </div>
+  </div>;
+}
+
+const Dots = () => <span className="dots" aria-label="working"><i /><i /><i /></span>;
+
+/** Who is busy right now, pinned above the feed while the squad runs. */
+function WorkingNow({ lanes, name }: { lanes: ReturnType<typeof useLanes>; name: (id: string) => string }) {
+  const { openAgent } = useStore();
+  const busy = lanes.filter((l) => l.state === "working" || l.state === "waiting");
+  if (!busy.length) return null;
+  return <div className="card working-now">
+    {busy.slice(0, 4).map((l) => <div key={l.id} className={`wn-row clickable ${l.state}`} onClick={() => openAgent(l.id)}>
+      <Avatar id={l.id} size="sm" live={l.state === "working"} wait={l.state === "waiting"} />
+      <div className="wn-txt"><b>{name(l.id)}</b> <span>{l.state === "waiting" ? "is waiting on you" : "is working"}</span>{l.state === "working" && <Dots />}
+        <div className="wn-act">{l.activity || "thinking…"}</div></div>
+    </div>)}
+    {busy.length > 4 && <div className="hint">+{busy.length - 4} more</div>}
+  </div>;
+}
+
 function ExampleButton({ text, onNew }: { text: string; onNew: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
   return <button className="btn" disabled={busy} style={{ whiteSpace: "normal", maxWidth: 520 }}
@@ -101,30 +140,59 @@ function Composer({ squadId, running, onNew }: { squadId: string | null; running
   const [mode, setMode] = useState<"post" | "task">("post");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [sent, setSent] = useState<"" | "task" | "post">("");
+  const [staged, setStaged] = useState<File[]>([]);
   const file = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Grow with the text (wrapped lines included) up to ~12 lines, then scroll.
+  useLayoutEffect(() => {
+    const el = box.current; if (!el) return;
+    el.style.height = "auto";
+    const max = 300, h = Math.max(28, el.scrollHeight);
+    el.style.height = `${Math.min(h, max)}px`; el.style.overflowY = h > max ? "auto" : "hidden";
+  }, [text]);
   const { toast } = useStore();
   const asTask = !squadId || mode === "task";
   const submit = async () => {
     const t = text.trim(); if (!t) return;
     setBusy(true); setErr(null);
     try {
-      if (asTask) { const r = await post("/api/tasks", { text: t }); onNew(r.squadId); setMode("post"); }
+      if (asTask) {
+        const names = staged.map((f) => f.name);
+        const r = await post("/api/tasks", { text: names.length ? `${t}\n\nAttached files (in the workspace under uploads/): ${names.join(", ")}` : t });
+        for (const f of staged) await sendFile(r.squadId, f, "").catch((x) => setErr(`${f.name}: ${(x as Error).message}`));
+        setStaged([]); onNew(r.squadId); setMode("post");
+      }
       else await post("/api/posts", { squadId, text: t });
-      setText("");
+      setText(""); setSent(asTask ? "task" : "post"); setTimeout(() => setSent(""), 1600);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
-  const upload = async (f: File) => {
-    if (!squadId) return;
-    if (f.size > 8 * 1024 * 1024) { setErr("Files up to 8 MB."); return; }
-    const data = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(f); });
-    await post("/api/uploads", { squadId, name: f.name, data, note: text.trim() }).then(() => { setText(""); toast(`Shared ${f.name} with the squad`); }).catch((e) => setErr(e.message));
+  const sendFile = async (sq: string, f: File, note: string) => {
+    const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("couldn't read the file")); r.readAsDataURL(f); });
+    await post("/api/uploads", { squadId: sq, name: f.name, data, note });
   };
-  return <div className="card composer">
+  /** In an open squad a file goes straight in; for a new task it waits here and goes with the task. */
+  const upload = async (fs: File[]) => {
+    const ok = fs.filter((f) => f.size <= 8 * 1024 * 1024);
+    if (ok.length < fs.length) setErr("Files up to 8 MB each.");
+    if (!ok.length) return;
+    if (asTask) { setStaged((cur) => [...cur, ...ok.filter((f) => !cur.some((c) => c.name === f.name))].slice(0, 10)); return; }
+    for (const f of ok) await sendFile(squadId!, f, text.trim()).then(() => toast(`Shared ${f.name} with the squad`)).catch((e) => setErr(e.message));
+    setText("");
+  };
+  const [drag, setDrag] = useState(false);
+  return <div className={`card composer ${sent ? "sent" : ""} ${drag ? "drag" : ""}`}
+    onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDrag(true); } }} onDragLeave={() => setDrag(false)}
+    onDrop={(e) => { const fs = [...e.dataTransfer.files]; if (fs.length) { e.preventDefault(); upload(fs); } setDrag(false); }}>
+    {sent && <div className="sent-badge" role="status"><span className="sent-check">✓</span>{sent === "task" ? "Task dropped · Atlas is on it" : "Posted to the squad"}</div>}
     <Avatar id="you" size="sm" />
     <div style={{ flex: 1 }}>
-      <textarea rows={Math.min(6, Math.max(1, text.split("\n").length))} value={text} onChange={(e) => setText(e.target.value)}
+      <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)}
+        onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); upload(fs); } }}
         placeholder={asTask ? "Drop a task for the squad… describe what to build" : "Message the squad… @Forge, @Pixel, @Atlas — or attach a file"}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} />
+      {asTask && staged.length > 0 && <div className="att">{staged.map((f) => <span key={f.name} className="att-chip"><Icon name="file" size={12} />{f.name}
+        <button aria-label={`Remove ${f.name}`} onClick={() => setStaged((c) => c.filter((x) => x !== f))}>×</button></span>)}</div>}
       {err && <div className="err-box" style={{ marginTop: 6 }}>{err}</div>}
       {squadId && <div className="row" style={{ gap: 6, marginTop: 6 }}>
         <div className="seg"><button className={mode === "post" ? "on" : ""} onClick={() => setMode("post")}>Message this squad</button>
@@ -133,8 +201,8 @@ function Composer({ squadId, running, onNew }: { squadId: string | null; running
       </div>}
     </div>
     <div className="acts2">
-      <input ref={file} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
-      <button className="btn sm" disabled={!squadId} title={squadId ? "Share a file or image with the squad" : "Start a squad first"} onClick={() => file.current?.click()}><Icon name="attach" size={13} />Attach</button>
+      <input ref={file} type="file" multiple hidden onChange={(e) => { const fs = [...(e.target.files ?? [])]; if (fs.length) upload(fs); e.target.value = ""; }} />
+      <button className="btn sm" title={asTask ? "Attach files to this task" : "Share a file or image with the squad"} onClick={() => file.current?.click()}><Icon name="attach" size={13} />Attach</button>
       <button className="btn sm pri" disabled={busy || !text.trim()} onClick={submit}>{asTask ? "Drop task ↵" : "Post ↵"}</button>
     </div>
   </div>;
@@ -146,6 +214,8 @@ type Item = { key: string; text: string; node: ReactNode };
 function buildFeed(events: VEvent[], tasks: Task[], inbox: Map<string, InboxItem>): Item[] {
   const out: Item[] = [];
   let sys: VEvent[] = [];
+  const rx = new Map<number, Rx>();
+  for (const e of events) if (e.type === "reaction") { const l = rx.get(e.data.to) ?? []; l.push({ emoji: e.data.emoji, by: e.actor }); rx.set(e.data.to, l); }
   const flush = () => { if (sys.length) { const g = sys; out.push({ key: `sys-${g[0].id}`, text: g.map(sysText).join(" "), node: <SysGroup events={g} /> }); sys = []; } };
   for (const e of events) {
     const d = e.data;
@@ -154,7 +224,7 @@ function buildFeed(events: VEvent[], tasks: Task[], inbox: Map<string, InboxItem
       if (e.actor === "plug" && [...inbox.values()].some((i) => i.kind === "connection" && Math.abs(i.ts - e.ts) < 3000)) continue;
       // Scout's note is shown with its suggestion card below.
       if (e.actor === "scout" && [...inbox.values()].some((i) => i.kind === "skill" && Math.abs(i.ts - e.ts) < 3000)) continue;
-      flush(); out.push({ key: `p${e.id}`, text: `${e.actor} ${d.text}`, node: <PostCard e={e} tasks={tasks} /> });
+      flush(); out.push({ key: `p${e.id}`, text: `${e.actor} ${d.text}`, node: <PostCard e={e} tasks={tasks} rx={rx.get(e.id)} /> });
     } else if (e.type === "plan.created") {
       flush(); out.push({ key: `plan${e.id}`, text: "plan " + tasks.map((t) => t.title).join(" "), node: <PlanCard e={e} tasks={tasks.filter((t) => d.taskIds?.includes(t.id))} events={events} /> });
     } else if (e.type === "resource.shared") {
@@ -178,20 +248,38 @@ function buildFeed(events: VEvent[], tasks: Task[], inbox: Map<string, InboxItem
 }
 
 function PostHead({ actor, sub, ts }: { actor: string; sub?: ReactNode; ts: number }) {
-  const { agentMap } = useStore();
+  const { agentMap, openAgent } = useStore();
   const name = useNames();
   const a = agentMap[actor];
+  const canOpen = actor !== "you" && actor !== "automation" && actor !== "evals";
   return <div className="ph">
-    <Avatar id={actor} />
+    {canOpen ? <button className="ph-av" onClick={() => openAgent(actor)} title={`${name(actor)} · activity and options`}><Avatar id={actor} /></button> : <Avatar id={actor} />}
     <div style={{ minWidth: 0 }}>
-      <b>{name(actor)}</b> {a && <span className={`chip ${actor === "atlas" ? "c-acc" : ""}`} style={{ marginLeft: 4 }}>{a.role}</span>}
+      {canOpen ? <button className="ph-name" onClick={() => openAgent(actor)}>{name(actor)}</button> : <b>{name(actor)}</b>} {a && <span className={`chip ${actor === "atlas" ? "c-acc" : ""}`} style={{ marginLeft: 4 }}>{a.role}</span>}
       {sub && <div className="role">{sub}</div>}
     </div>
     <span className="t">{ago(ts)}</span>
   </div>;
 }
 
-function PostCard({ e, tasks }: { e: VEvent; tasks: Task[] }) {
+type Rx = { emoji: string; by: string }[];
+function Reactions({ e, rx }: { e: VEvent; rx: Rx }) {
+  const name = useNames();
+  const { toast } = useStore();
+  const [open, setOpen] = useState(false);
+  const groups = rx.reduce<Record<string, string[]>>((m, r) => { (m[r.emoji] ??= []).includes(r.by) || m[r.emoji].push(r.by); return m; }, {});
+  const react = (emoji: string) => { setOpen(false); post(`/api/events/${e.id}/react`, { emoji }).catch((x) => toast(x.message)); };
+  return <div className="rx">
+    {Object.entries(groups).map(([em, by]) => <button key={em} className={`rx-chip ${by.includes("you") ? "mine" : ""}`} title={by.map(name).join(", ")} onClick={() => !by.includes("you") && react(em)}>
+      <span className="rx-em">{em}</span>{by.length > 1 ? by.length : <span className="rx-by">{name(by[0])}</span>}</button>)}
+    <span className="rx-add">
+      <button className="rx-btn" onClick={() => setOpen((o) => !o)} aria-label="Add a reaction" title="React">☺︎+</button>
+      {open && <span className="rx-pick" onMouseLeave={() => setOpen(false)}>{REACTIONS.map((em) => <button key={em} onClick={() => react(em)}>{em}</button>)}</span>}
+    </span>
+  </div>;
+}
+
+function PostCard({ e, tasks, rx = [] }: { e: VEvent; tasks: Task[]; rx?: Rx }) {
   const name = useNames();
   const mentions: string[] = e.data.mentions ?? [];
   const task = tasks.find((t) => t.id === e.data.taskId);
@@ -204,6 +292,7 @@ function PostCard({ e, tasks }: { e: VEvent; tasks: Task[] }) {
   return <div className={`card post ${youTagged && e.actor !== "you" ? "ask" : ""} ${e.actor === "you" ? "mine" : ""}`}>
     <PostHead actor={e.actor} sub={sub} ts={e.ts} />
     <div className="pb"><Rich text={e.data.text} /></div>
+    <Reactions e={e} rx={rx} />
   </div>;
 }
 

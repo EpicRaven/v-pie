@@ -7,6 +7,7 @@ import { config } from "./config.js";
 import { db, json } from "./db.js";
 import { safePath } from "./sandbox.js";
 import { audit } from "./settings.js";
+import { netFetch } from "./net.js";
 
 /** Skills library. The catalog (every skill listed on claudemarketplaces.com) ships with the app;
  *  a skill's SKILL.md and files are fetched from its GitHub repo only when you install it, and
@@ -59,7 +60,7 @@ export function categories() {
 }
 
 const UA = { "user-agent": "v-pie-skills", accept: "application/vnd.github+json" };
-const get = (u: string) => fetch(u, { headers: UA, signal: AbortSignal.timeout(20_000), redirect: "follow" });
+const get = (u: string) => netFetch(u, { headers: UA, redirect: "follow" }, { timeoutMs: 20_000 });
 
 export function parseFrontmatter(md: string) {
   const m = md.match(/^---\s*\n([\s\S]*?)\n---\s*\n?/);

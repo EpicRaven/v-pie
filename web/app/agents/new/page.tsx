@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { colorOf, modelLabel, Rich, Top, usd } from "@/components/ui";
+import { ModelPicker } from "@/components/ModelPicker";
+import type { ModelInfo } from "@/lib/models";
 import { api, patch, post, type Agent, type Model } from "@/lib/api";
 import { useStore } from "@/lib/store";
 
@@ -23,7 +25,7 @@ export default function CreateAgent() {
   const [orig, setOrig] = useState<Agent | null>(null);
   const [f, setF] = useState<Form>(blank);
   const [step, setStep] = useState(0);
-  const [models, setModels] = useState<{ id: string; group: string }[]>(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].map((id) => ({ id, group: "Anthropic" })));
+  const [models, setModels] = useState<ModelInfo[]>(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].map((id) => ({ id, provider: "anthropic", providerLabel: "Anthropic", displayName: id, maxInputTokens: 1_000_000, tools: true, vision: true, reasoning: true })));
   const [skills, setSkills] = useState<{ id: string; name: string; description: string }[]>([]);
   const [custom, setCustom] = useState("");
   const [err, setErr] = useState("");
@@ -32,7 +34,7 @@ export default function CreateAgent() {
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
-    api<(Model & { providerLabel?: string })[]>("/api/models").then((m) => m.length && setModels(m.map((x) => ({ id: x.id, group: x.providerLabel ?? "Anthropic" })))).catch(() => {});
+    api<ModelInfo[]>("/api/models").then((m) => m.length && setModels((d) => [...d.filter((x) => !m.some((y) => y.id === x.id)), ...m])).catch(() => {});
     api<any[]>("/api/skills").then(setSkills).catch(() => {});
     if (id) api<Agent[]>("/api/agents").then((all) => {
       const a = all.find((x) => x.id === id); if (!a) return;
@@ -106,13 +108,9 @@ export default function CreateAgent() {
         {step === 2 && <>
           <div className="grid2" style={{ gap: 18 }}>
             <div className="field"><label className="lb">Model routing</label>
-              {models.length <= 8 && new Set(models.map((m) => m.group)).size === 1
-                ? <div className="picks">{models.map((m) => <button key={m.id} className={`pick ${f.model === m.id ? "on" : ""}`} onClick={() => set("model", m.id)}>{modelLabel(m.id)}</button>)}</div>
-                : <select className="in" value={f.model} onChange={(e) => set("model", e.target.value)}>
-                  {!models.some((m) => m.id === f.model) && <option value={f.model}>{modelLabel(f.model)}</option>}
-                  {[...new Set(models.map((m) => m.group))].map((g) => <optgroup key={g} label={g}>{models.filter((m) => m.group === g).map((m) => <option key={m.id} value={m.id}>{modelLabel(m.id)}</option>)}</optgroup>)}</select>}
+              <ModelPicker models={models} value={f.model} onChange={(v) => set("model", v)} width={360} />
               <label className="lb" style={{ marginTop: 12 }}>Effort</label>
-              <div className="picks">{["low", "medium", "high"].map((e) => <button key={e} disabled={!f.model.startsWith("claude-")} className={`pick ${f.effort === e ? "on" : ""}`} onClick={() => set("effort", e)}>{e}</button>)}</div></div>
+              <div className="picks">{["low", "medium", "high"].map((e) => <button key={e} className={`pick ${f.effort === e ? "on" : ""}`} onClick={() => set("effort", e)}>{e}</button>)}</div></div>
             <div className="field"><label className="lb">Budget</label>
               <div className="row"><span className="muted" style={{ width: 70, fontSize: 12.5 }}>Per task $</span><input className="in" type="number" min={0.05} step={0.05} value={f.budgetTaskUsd} onChange={(e) => set("budgetTaskUsd", Number(e.target.value))} /></div>
               <div className="row" style={{ marginTop: 8 }}><span className="muted" style={{ width: 70, fontSize: 12.5 }}>Per day $</span><input className="in" type="number" min={0} step={1} value={f.dailyBudgetUsd} onChange={(e) => set("dailyBudgetUsd", Number(e.target.value))} /></div>

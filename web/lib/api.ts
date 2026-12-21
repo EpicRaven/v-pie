@@ -13,6 +13,7 @@ export async function api<T = any>(path: string, init?: { method?: string; body?
 }
 export const post = <T = any>(path: string, body: unknown = {}) => api<T>(path, { method: "POST", body });
 export const patch = <T = any>(path: string, body: unknown) => api<T>(path, { method: "PATCH", body });
+export const put = <T = any>(path: string, body: unknown) => api<T>(path, { method: "PUT", body });
 export const del = <T = any>(path: string) => api<T>(path, { method: "DELETE" });
 export const previewUrl = (squadId: string, p: string) => `${API}/preview/${squadId}/${p.split("/").map(encodeURIComponent).join("/")}`;
 export const fileUrl = (p: string) => `${API}${p}`;

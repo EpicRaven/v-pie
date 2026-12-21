@@ -1,3 +1,5 @@
+import { zip } from "./zip.js";
+import { workspaceDir } from "./sandbox.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -14,7 +16,8 @@ import { db, json } from "./db.js";
 import { deleteCase, evalSummary, runEvals, saveCase } from "./evals.js";
 import { addComment, changedFiles, fileDiff, listComments, listWorkspace, resolveComment, reviewChecks } from "./files.js";
 import { addMemory, deleteMemory, listMemory, memoryScopes, updateMemory } from "./memory.js";
-import { onMentions, setPaused } from "./orchestrator.js";
+import { deleteSquad, retryTask, onMentions, setPaused } from "./orchestrator.js";
+import { appearance, deleteCustomTheme, reactionOk, resetAvatar, resetPersona, saveAvatar, saveCustomTheme, savePersona, saveProfile, saveTheme } from "./appearance.js";
 import { credentialSource, listKeys, listModels } from "./providers.js";
 import { safePath } from "./sandbox.js";
 import { categories, getInstalled, installSkill, listInstalled, previewSkill, refreshCatalog, searchCatalog, uninstallSkill } from "./skills.js";
@@ -23,12 +26,13 @@ import { COST_MODES, costMode, limits, setCostMode, type CostMode } from "./cost
 import { recallIndex } from "./recall.js";
 import { endHold, holdInfo, setPauseAtPct } from "./hold.js";
 import { audit, budgets, policies, POLICY_CATEGORIES, setBudgets, setPolicies, SYSTEM } from "./settings.js";
+import { netFetch } from "./net.js";
 
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
   ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".pdf": "application/pdf" };
 
-const AUDIT_TYPES = ["hold.started", "hold.ended", "inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
+const AUDIT_TYPES = ["squad.deleted", "hold.started", "hold.ended", "inbox.resolved", "tool.blocked", "policy.changed", "budget.changed", "connection.connected", "connection.denied", "connection.removed",
   "connection.access", "cost.mode", "connection.oauth", "connection.refresh_failed", "key.added", "key.removed", "review.approved", "review.changes", "checkpoint.restored", "automation.saved", "automation.deleted", "machine.added", "machine.updated", "machine.removed", "machine.trusted", "machine.exec",
   "automation.fired", "skill.installed", "skill.removed", "squad.paused", "squad.resumed", "agent.saved", "agent.rollback", "agent.deleted", "memory.accepted"];
 
@@ -119,6 +123,41 @@ export function agentStats() {
 
 export function registerRoutes(app: FastifyInstance) {
   // ---------- squads: pause, trace, review, preview, uploads ----------
+  // ---------- profile, portraits, theme ----------
+  app.get("/api/appearance", async () => appearance());
+  app.put<{ Body: { name?: string; title?: string } }>("/api/appearance/profile", async (req) => saveProfile(req.body ?? {}));
+  app.put<{ Body: { theme: unknown } }>("/api/appearance/theme", async (req, reply) => {
+    try { saveTheme(req.body?.theme ?? null); return { ok: true }; } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+  app.post<{ Body: { theme: unknown } }>("/api/appearance/themes", async (req, reply) => {
+    try { return { ok: true, name: saveCustomTheme(req.body?.theme) }; } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+  app.delete<{ Params: { name: string } }>("/api/appearance/themes/:name", async (req) => { deleteCustomTheme(req.params.name); return { ok: true }; });
+  app.put<{ Params: { id: string }; Body: { traits: unknown } }>("/api/avatars/:id", async (req, reply) => {
+    try { saveAvatar(req.params.id, req.body?.traits); return { ok: true }; } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+  app.put<{ Params: { id: string }; Body: { mood?: string; emoji?: string; signature?: string } }>("/api/personas/:id", async (req, reply) => {
+    try { return savePersona(req.params.id, (req.body ?? {}) as any); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+  app.delete<{ Params: { id: string } }>("/api/personas/:id", async (req) => { resetPersona(req.params.id); return { ok: true }; });
+  app.post<{ Params: { id: string }; Body: { emoji: string } }>("/api/events/:id/react", async (req, reply) => {
+    const ev = db.prepare("SELECT squad_id FROM events WHERE id = ?").get(Number(req.params.id)) as { squad_id: string } | undefined;
+    if (!ev) return reply.code(404).send({ error: "no such post" });
+    const emoji = String(req.body?.emoji ?? "").trim();
+    if (!reactionOk(emoji)) return reply.code(400).send({ error: "react with an emoji" });
+    emit(ev.squad_id, "reaction", "you", { to: Number(req.params.id), emoji });
+    return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>("/api/avatars/:id", async (req) => { resetAvatar(req.params.id); return { ok: true }; });
+
+  app.delete<{ Params: { id: string } }>("/api/squads/:id", async (req, reply) => {
+    const sq = deleteSquad(req.params.id);
+    return sq ? { ok: true, title: sq.title } : reply.code(404).send({ error: "no such task" });
+  });
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/retry", async (req, reply) => {
+    const t = retryTask(req.params.id);
+    return t ? { ok: true, task: t } : reply.code(409).send({ error: "only a failed or blocked subtask can be retried" });
+  });
   app.post<{ Params: { id: string }; Body: { paused: boolean } }>("/api/squads/:id/pause", async (req) => { setPaused(req.params.id, !!req.body?.paused); return { ok: true }; });
   app.get<{ Params: { id: string } }>("/api/squads/:id/trace", async (req) => trace(req.params.id));
   app.get<{ Params: { id: string } }>("/api/squads/:id/export", async (req, reply) => {
@@ -128,6 +167,20 @@ export function registerRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>("/api/checkpoints/:id/restore", async (req, reply) => restore(req.params.id) ? { ok: true } : reply.code(404).send({ error: "checkpoint not found" }));
   app.get<{ Params: { id: string } }>("/api/squads/:id/files", async (req) => listWorkspace(req.params.id));
+  /** Every artifact of a task as one .zip (node_modules and .git left out, 200 MB cap). */
+  app.get<{ Params: { id: string } }>("/api/squads/:id/artifacts.zip", async (req, reply) => {
+    const sq = db.prepare("SELECT title FROM squads WHERE id = ?").get(req.params.id) as { title: string } | undefined;
+    if (!sq) return reply.code(404).send({ error: "no such task" });
+    const root = workspaceDir(req.params.id);
+    let total = 0;
+    const entries = listWorkspace(req.params.id).filter((f) => (total += f.bytes) <= 200 * 1024 * 1024).map((f) => {
+      const full = path.join(root, f.path);
+      return { name: f.path, data: fs.readFileSync(full), mtime: fs.statSync(full).mtime };
+    });
+    const slug = sq.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "task";
+    reply.header("content-type", "application/zip").header("content-disposition", `attachment; filename="${slug}-artifacts.zip"`);
+    return reply.send(zip(entries));
+  });
 
   app.get<{ Params: { id: string } }>("/api/squads/:id/review", async (req) => {
     const id = req.params.id;
@@ -234,7 +287,7 @@ export function registerRoutes(app: FastifyInstance) {
     if (b.kind === "source" && b.url) {
       if (!/^https?:\/\//.test(b.url)) return reply.code(400).send({ error: "http(s) URL required" });
       try {
-        const r = await fetch(b.url, { signal: AbortSignal.timeout(10_000), redirect: "follow" });
+        const r = await netFetch(b.url, { redirect: "follow" }, { timeoutMs: 10_000, retries: 1 });
         const raw = await r.text();
         text = raw.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<\/(p|div|h\d|li|tr)>/gi, "\n\n").replace(/<[^>]+>/g, " ")
           .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*\n+/g, "\n\n").trim().slice(0, 200_000);

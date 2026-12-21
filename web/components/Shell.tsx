@@ -1,4 +1,5 @@
 "use client";
+import { AgentPanel } from "./AgentPanel";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -12,7 +13,7 @@ import { post } from "@/lib/api";
 
 const NAV: { group: string; items: { href: string; label: string; icon: string; badge?: "inbox" | "connections" | "review" }[] }[] = [
   { group: "Workspace", items: [
-    { href: "/", label: "Squad Feed", icon: "feed" }, { href: "/build/", label: "Live Build", icon: "build" },
+    { href: "/", label: "Squad Feed", icon: "feed" }, { href: "/build/", label: "Live Build", icon: "build" }, { href: "/artifacts/", label: "Artifacts", icon: "file" },
     { href: "/inbox/", label: "Inbox", icon: "inbox", badge: "inbox" }, { href: "/review/", label: "Review", icon: "review" },
   ] },
   { group: "Build", items: [
@@ -28,7 +29,7 @@ const NAV: { group: string; items: { href: string; label: string; icon: string; 
 ];
 
 function SquadSwitcher() {
-  const { squads, squad, setSquadId } = useStore();
+  const { squads, squad, setSquadId, deleteSquad } = useStore();
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const ref = useRef<HTMLDivElement>(null);
@@ -41,10 +42,12 @@ function SquadSwitcher() {
     {open && <div className="menu">
       <button onClick={() => { setSquadId(null); setOpen(false); router.push("/"); }}><Icon name="plus" size={14} /> New squad: drop a task</button>
       {squads.length > 0 && <div className="sep" />}
-      {squads.map((s) => <button key={s.id} onClick={() => { setSquadId(s.id); setOpen(false); }}>
+      {squads.map((s) => <button key={s.id} className="wsw-row" onClick={() => { setSquadId(s.id); setOpen(false); }}>
         <span className="d" style={{ width: 7, height: 7, borderRadius: 2, flex: "none", background: s.status === "done" ? "#16A34A" : "var(--acc)" }} />
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: s.id === squad?.id ? 650 : 500 }}>{s.title}</span>
         {s.pending ? <span className="badge hot">{s.pending}</span> : <span className="muted" style={{ fontSize: 11 }}>{s.status === "done" ? "done" : s.origin?.startsWith("automation") ? "auto" : ""}</span>}
+        <span className="wsw-del" role="button" tabIndex={0} title="Delete this task" aria-label={`Delete ${s.title}`}
+          onClick={(e) => { e.stopPropagation(); deleteSquad(s); }} onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); deleteSquad(s); } }}><Icon name="trash" size={13} /></span>
       </button>)}
     </div>}
   </div>;
@@ -52,7 +55,7 @@ function SquadSwitcher() {
 
 function Rail() {
   const path = usePathname();
-  const { pendingInbox, pendingConnections, spent, budget, mode, squad } = useStore();
+  const { pendingInbox, pendingConnections, spent, budget, mode, squad, look } = useStore();
   const badges = { inbox: pendingInbox, connections: pendingConnections, review: 0 };
   const isOn = (href: string) => (href === "/" ? path === "/" : path.startsWith(href.replace(/\/$/, "")));
   return <aside className="rail">
@@ -70,16 +73,18 @@ function Rail() {
       })}
     </div>)}
     <div style={{ height: 14, flex: "none" }} />
-    <div className="me">
+    <Link href="/profile/" className={`me ${path.startsWith("/profile") ? "on" : ""}`} title="Edit your profile, portraits and theme">
       <Avatar id="you" size="sm" />
-      <div style={{ fontWeight: 600, fontSize: 13, minWidth: 0 }}>You<small>Owner · {usd(spent)} / ${budget} today</small></div>
-    </div>
+      <div style={{ fontWeight: 600, fontSize: 13, minWidth: 0, flex: 1 }}><span className="me-name">{look.profile.name || "You"}</span>
+        <small>{look.profile.title ? `${look.profile.title} · ` : ""}{usd(spent)} / ${budget} today</small></div>
+      <span className="me-edit"><Icon name="edit" size={13} /></span>
+    </Link>
     <Link href="/settings/" className="mode"><span className={`dot ${mode === "mock" ? "mock" : mode === "offline" ? "off" : ""}`} />
       {mode === "mock" ? "Demo mode · add a key for live models" : mode === "offline" ? "Server offline" : mode === "…" ? "Connecting…" : `Live · ${mode === "env" ? "key from environment" : "your API key"}`}</Link>
   </aside>;
 }
 
-type HoldInfo = { hold: { kind: "budget" | "credits" | "rate"; reason: string; since: number; until: number } | null; resetsAt: number };
+type HoldInfo = { hold: { kind: "budget" | "credits" | "rate" | "network"; reason: string; since: number; until: number } | null; resetsAt: number };
 /** Shown on every screen while all squads are paused for credits, the daily budget, or rate limits. */
 function HoldBanner() {
   const { data, reload } = useApi<HoldInfo>("/api/hold", (e) => e.type.startsWith("hold.") || e.type === "model.call" || e.type === "agent.waiting");
@@ -93,7 +98,7 @@ function HoldBanner() {
     : `Resumes ${Math.max(0, Math.round((h.until - Date.now()) / 1000)) < 90 ? `in ${Math.max(1, Math.round((h.until - Date.now()) / 1000))}s` : `at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}`;
   return <div className={`hold hold-${h.kind}`} role="status">
     <span className="hold-dot" />
-    <div style={{ minWidth: 0 }}><b>{h.kind === "budget" ? "Squads paused · daily budget almost used" : h.kind === "credits" ? "Squads paused · out of Anthropic credit" : "Squads waiting · rate limited"}</b>
+    <div style={{ minWidth: 0 }}><b>{h.kind === "budget" ? "Squads paused · daily budget almost used" : h.kind === "credits" ? "Squads paused · out of credit" : h.kind === "network" ? "Squads waiting · can't reach the model provider" : "Squads waiting · rate limited"}</b>
       <span className="muted"> {h.reason} · {when}. Agents pick up from the exact step they stopped on.</span></div>
     <span style={{ flex: 1 }} />
     {h.kind === "budget" && <Link className="btn sm" href="/wallet/">Budget settings</Link>}
@@ -103,5 +108,5 @@ function HoldBanner() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  return <StoreProvider><div className="app"><Rail /><main className="main"><HoldBanner />{children}</main></div></StoreProvider>;
+  return <StoreProvider><div className="app"><Rail /><main className="main"><HoldBanner />{children}</main></div><AgentPanel /></StoreProvider>;
 }

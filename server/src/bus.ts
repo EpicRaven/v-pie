@@ -9,8 +9,12 @@ bus.setMaxListeners(100);
 
 const insert = db.prepare("INSERT INTO events (ts, squad_id, type, actor, data) VALUES (?, ?, ?, ?, ?)");
 
+/** Squads deleted while an agent was mid-step: their late events are dropped instead of resurrecting the feed. */
+export const deletedSquads = new Set<string>();
+
 export function emit(squadId: string, type: string, actor: string, data: Record<string, unknown> = {}): VEvent {
   const ts = Date.now();
+  if (deletedSquads.has(squadId)) return { id: 0, ts, squadId, type, actor, data };
   const r = insert.run(ts, squadId, type, actor, JSON.stringify(data));
   const ev: VEvent = { id: Number(r.lastInsertRowid), ts, squadId, type, actor, data };
   bus.emit("event", ev);
