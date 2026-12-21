@@ -19,6 +19,7 @@ npm run build -w web >/dev/null
 echo "› bundling engine"
 node_modules/.bin/esbuild server/src/index.ts --bundle --platform=node --format=esm --target=node22 \
   --outfile="$APP/server.mjs" --log-level=warning --external:*.node --external:cpu-features \
+  --define:process.env.VPIE_BUILD_VERSION="\"$VERSION\"" \
   --banner:js="import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __fu } from 'node:url'; import { dirname as __dn } from 'node:path'; const require = __cr(import.meta.url); const __filename = __fu(import.meta.url); const __dirname = __dn(__filename);"
 cp -r web/out "$APP/web"
 install -Dm644 server/catalog/skills.json.gz "$APP/catalog/skills.json.gz"
@@ -74,6 +75,9 @@ CTRL
 cat > "$STAGE/DEBIAN/postinst" <<'POST'
 #!/bin/sh
 set -e
+# Engines left running by the 0.2 launcher ('v-pie' started one in the background with the old bundled
+# Node) keep serving the previous UI and break the new window. Stop them; the window starts a fresh one.
+pkill -f '^/opt/v-pie/node /opt/v-pie/server.mjs' 2>/dev/null || true
 # Chromium's sandbox helper must be setuid root (works even where unprivileged user namespaces are restricted).
 if [ -f /opt/v-pie/electron/chrome-sandbox ]; then chown root:root /opt/v-pie/electron/chrome-sandbox; chmod 4755 /opt/v-pie/electron/chrome-sandbox; fi
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true

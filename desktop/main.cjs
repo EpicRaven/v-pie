@@ -45,12 +45,36 @@ function readEnvFile() {
 let server = null; // child process we started (null when we attached to a running one)
 let base = null;
 
-async function health(port) {
+/** The engine on that port: null if none, else its version ("" for engines older than 0.3.1, which didn't report one). */
+async function engineAt(port) {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(800) });
     const j = await r.json();
-    return j && j.ok === true && typeof j.mode === "string";
-  } catch { return false; }
+    return j && j.ok === true && typeof j.mode === "string" ? String(j.version ?? "") : null;
+  } catch { return null; }
+}
+const health = async (port) => (await engineAt(port)) !== null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** An engine from another version can't serve this version's UI. Stop it if we know how: the background
+ *  engine `v-pie web` started (pid file), or the systemd user service (restarting it runs the new code). */
+async function replaceStaleEngine(port, found) {
+  const pidf = path.join(DATA, "v-pie.pid");
+  try {
+    const pid = Number(fs.readFileSync(pidf, "utf8").trim());
+    const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8"); // never signal a pid that's been reused by something else
+    if (pid > 1 && cmd.includes("/opt/v-pie/server.mjs")) { process.kill(pid, "SIGTERM"); fs.rmSync(pidf, { force: true }); }
+  } catch { /* no background engine of ours */ }
+  for (let i = 0; i < 30 && (await engineAt(port)) !== null; i++) await sleep(100);
+  if ((await engineAt(port)) === null) return "stopped";
+  const { spawnSync } = require("node:child_process");
+  const active = spawnSync("systemctl", ["--user", "is-active", "--quiet", "v-pie"]).status === 0;
+  if (active) {
+    spawnSync("systemctl", ["--user", "restart", "v-pie"]);
+    for (let i = 0; i < 100; i++) { if ((await engineAt(port)) === app.getVersion()) return "restarted"; await sleep(100); }
+  }
+  throw new Error(`Another V-Pie engine (${found || "an older version"}) is running on port ${port} and couldn't be stopped. ` +
+    `Stop it and open V-Pie again:\n\n  pkill -f /opt/v-pie/server.mjs`);
 }
 const portFree = (port) => new Promise((res) => {
   const s = net.createServer().once("error", () => res(false)).once("listening", () => s.close(() => res(true)));
@@ -61,8 +85,11 @@ const anyPort = () => new Promise((res) => { const s = net.createServer().listen
 async function startServer() {
   const env = readEnvFile();
   const wanted = Number(env.PORT || 4747);
-  // Already running (systemd user service or `v-pie serve`)? Use it, so automations keep one home.
-  if (await health(wanted)) return `http://127.0.0.1:${wanted}`;
+  // Already running (systemd user service or `v-pie serve`)? Use it, so automations keep one home,
+  // but only if it's this version: an older engine serves the old UI and breaks the window.
+  const found = await engineAt(wanted);
+  if (found === app.getVersion()) return `http://127.0.0.1:${wanted}`;
+  if (found !== null && (await replaceStaleEngine(wanted, found)) === "restarted") return `http://127.0.0.1:${wanted}`;
   const port = (await portFree(wanted)) ? wanted : await anyPort();
   fs.mkdirSync(DATA, { recursive: true });
   const log = fs.openSync(path.join(DATA, "server.log"), "a");

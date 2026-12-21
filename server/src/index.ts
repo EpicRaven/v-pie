@@ -13,7 +13,7 @@ import { startRecall } from "./recall.js";
 import { registerRoutes } from "./routes.js";
 import { audit } from "./settings.js";
 import { bus, emit, parseMentions, recentEvents } from "./bus.js";
-import { config } from "./config.js";
+import { config, VERSION } from "./config.js";
 import { listConnections, removeConnection, upsertConnection } from "./connections.js";
 import { forgetGrant } from "./oauth.js";
 import { db } from "./db.js";
@@ -40,7 +40,7 @@ const squads = (all = false) => db.prepare(`SELECT s.id, s.title, s.status, s.cr
   (SELECT COUNT(*) FROM inbox i WHERE i.squad_id = s.id AND i.status = 'pending') pending
   FROM squads s ${all ? "" : "WHERE COALESCE(s.kind,'task') != 'eval'"} ORDER BY s.created_at DESC LIMIT 100`).all();
 
-app.get("/api/health", async () => ({ ok: true, mode: credentialSource(), queue: queueStats() }));
+app.get("/api/health", async () => ({ ok: true, version: VERSION, mode: credentialSource(), queue: queueStats() }));
 app.get<{ Querystring: { all?: string } }>("/api/squads", async (req) => squads(req.query.all === "1"));
 app.get<{ Params: { id: string } }>("/api/squads/:id", async (req) => ({
   squad: db.prepare("SELECT * FROM squads WHERE id = ?").get(req.params.id),
@@ -138,8 +138,16 @@ app.register(async (f) => {
 // Serve the built web UI (web/out) from the same port. WEB_DIR overrides it (the .deb sets this).
 const webDir = process.env.WEB_DIR ? path.resolve(process.env.WEB_DIR) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web/out");
 if (fs.existsSync(webDir)) {
-  await app.register(fastifyStatic, { root: webDir, prefix: "/", wildcard: false });
-  app.setNotFoundHandler((req, reply) => req.url.startsWith("/api") ? reply.code(404).send({ error: "not found" }) : reply.sendFile("index.html"));
+  // wildcard: files are looked up on disk per request, so an engine that keeps running across an
+  // update still serves the new build's assets. Hashed assets cache forever; HTML never does.
+  await app.register(fastifyStatic, { root: webDir, prefix: "/", wildcard: true, index: ["index.html"], cacheControl: false,
+    setHeaders: (res, file) => res.setHeader("cache-control", file.includes(`${path.sep}_next${path.sep}static${path.sep}`) ? "public, max-age=31536000, immutable" : "no-cache") });
+  app.setNotFoundHandler((req, reply) => {
+    const p = req.url.split("?")[0];
+    // A missing script or stylesheet must be a 404, never the HTML page (that renders an unstyled, dead app).
+    if (p.startsWith("/api") || p.startsWith("/_next/") || /\.[a-z0-9]+$/i.test(p) && !p.endsWith(".html")) return reply.code(404).header("cache-control", "no-store").send({ error: "not found" });
+    return reply.header("cache-control", "no-cache").sendFile("index.html");
+  });
 }
 
 if (process.env.VPIE_NO_LISTEN !== "1") {

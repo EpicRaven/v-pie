@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 const num = (v: string | undefined, d: number) => (v && !Number.isNaN(Number(v)) ? Number(v) : d);
@@ -20,3 +21,8 @@ export const config = {
   maxMentionJobs: 8,
   mockDelayMs: num(process.env.MOCK_DELAY_MS, 700),
 };
+
+/** App version: baked in by the .deb build (esbuild --define), else read from the repo's package.json. */
+export const VERSION: string = process.env.VPIE_BUILD_VERSION ?? (() => {
+  try { return JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version ?? "dev"; } catch { return "dev"; }
+})();

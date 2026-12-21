@@ -5,8 +5,10 @@ import os from "node:os";
 import path from "node:path";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vpie-test-"));
+const webDir = path.join(tmp, "web"); fs.mkdirSync(path.join(webDir, "_next/static/css"), { recursive: true });
+fs.writeFileSync(path.join(webDir, "index.html"), "<!doctype html><title>V-Pie</title>");
 Object.assign(process.env, { VPIE_MOCK: "1", VPIE_NO_LISTEN: "1", MOCK_DELAY_MS: "20",
-  DB_PATH: path.join(tmp, "t.db"), WORKSPACES_DIR: path.join(tmp, "ws") });
+  DB_PATH: path.join(tmp, "t.db"), WORKSPACES_DIR: path.join(tmp, "ws"), WEB_DIR: webDir });
 
 const { app } = await import("../src/index.js");
 const { checkCommand } = await import("../src/policy.js");
@@ -26,6 +28,18 @@ ok(checkCommand("npm test").action === "allow", "policy allows npm test");
 ok(decrypt(encrypt("sk-secret-123")) === "sk-secret-123", "secrets round-trip");
 ok((await api("POST", "/api/settings/keys", { key: "short" })).status === 400, "rejects malformed API key");
 ok((await api("GET", "/api/health")).body.mode === "mock", "runs in mock mode without a key");
+
+console.log("web assets");
+{
+  ok(/^\d+\.\d+\.\d+/.test((await api("GET", "/api/health")).body.version), "health reports the engine version");
+  fs.writeFileSync(path.join(webDir, "_next/static/css/after-update.css"), "body{color:red}");
+  const css = await app.inject({ method: "GET", url: "/_next/static/css/after-update.css" });
+  ok(css.statusCode === 200 && css.headers["content-type"]?.toString().startsWith("text/css"), "a file added after the engine started is served (updates don't break a running engine)");
+  const gone = await app.inject({ method: "GET", url: "/_next/static/chunks/missing.js" });
+  ok(gone.statusCode === 404 && !gone.body.includes("<!doctype"), "a missing script is a 404, never the HTML page");
+  const page = await app.inject({ method: "GET", url: "/machines/" });
+  ok(page.statusCode === 200 && page.body.includes("<title>V-Pie") && page.headers["cache-control"] === "no-cache", "app routes fall back to the page, uncached");
+}
 
 console.log("squad run");
 const { body: { squadId } } = await api("POST", "/api/tasks", { text: "Build the checkout page UI, add a Stripe payment API and write the docs" });

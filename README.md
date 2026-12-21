@@ -15,7 +15,7 @@ Agent squads that build together. Drop a task, and Atlas breaks it down. Pixel, 
 ### Linux desktop app (.deb)
 
 ```bash
-sudo apt install ./v-pie_0.3.0_amd64.deb
+sudo apt install ./v-pie_0.3.1_amd64.deb
 ```
 
 Open **V-Pie** from your app menu, or run `v-pie`. It opens in its own window, not a browser tab. The engine runs inside the app on this computer and stops when you close the window. If something is already serving V-Pie on the configured port (say, the systemd service below), the window uses that instead.
@@ -31,6 +31,12 @@ On a server or for automations that should keep running with no window open:
 Data is stored in `~/.local/share/v-pie` and settings in `~/.config/v-pie/env`. The package bundles Electron (`/opt/v-pie/electron`), and the engine runs on Electron's own Node runtime, so nothing else needs installing. The desktop libraries it needs (GTK 3, NSS and so on) are installed by apt. Chromium's sandbox helper is set up as setuid root, so the window keeps its sandbox even where unprivileged user namespaces are restricted (Ubuntu 24.04 and later).
 
 ![V-Pie desktop window](docs/screenshots/00-desktop-window.png)
+
+**Window shows unstyled text, or stays on "Connecting…"?** That's an engine from an older version still running on the same port. Since 0.3.1 the window detects this and replaces it, and upgrading stops engines left by 0.2. If you see it anyway, run this, then open V-Pie again:
+
+```bash
+pkill -f /opt/v-pie/server.mjs
+```
 
 ### From source
 
@@ -50,7 +56,7 @@ This serves the API on port 4000 and the web UI on port 3000. Other scripts:
 - To run the desktop shell from source, run `npm run deb` once, then:
 
 ```bash
-(cd desktop && npm install) && VPIE_APP_DIR="$PWD/dist/stage/v-pie_0.3.0_amd64/opt/v-pie" desktop/node_modules/.bin/electron desktop
+(cd desktop && npm install) && VPIE_APP_DIR="$PWD/dist/stage/v-pie_<version>_amd64/opt/v-pie" desktop/node_modules/.bin/electron desktop
 ```
 
 ## Screens
