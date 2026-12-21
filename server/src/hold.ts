@@ -69,7 +69,7 @@ export async function waitForCredits(): Promise<void> {
 export function holdForError(e: unknown): Hold | null {
   if (!(e instanceof Anthropic.APIError)) return null;
   const msg = `${e.message ?? ""} ${JSON.stringify((e as any).error ?? "")}`;
-  if ((e.status === 400 || e.status === 402 || e.status === 403) && /credit balance|billing|insufficient|purchase credits/i.test(msg)) {
+  if ((e.status === 400 || e.status === 402 || e.status === 403) && /credit balance|billing|insufficient|purchase credits|quota/i.test(msg)) {
     startHold("credits", "Your Anthropic credit balance is too low. Add credits and V-Pie carries on; it checks again every 30 minutes.", Date.now() + CREDIT_RECHECK_MS);
     return hold;
   }
@@ -77,7 +77,7 @@ export function holdForError(e: unknown): Hold | null {
     rateStrikes++;
     const after = Number((e.headers as any)?.get?.("retry-after"));
     const ms = Number.isFinite(after) && after > 0 ? after * 1000 : Math.min(15 * 60_000, 15_000 * 2 ** (rateStrikes - 1));
-    startHold("rate", e.status === 429 ? "Anthropic rate limit reached. Waiting, then resuming." : "Anthropic is overloaded. Waiting, then resuming.", Date.now() + ms);
+    startHold("rate", e.status === 429 ? "The model provider's rate limit was reached. Waiting, then resuming." : "The model provider is overloaded. Waiting, then resuming.", Date.now() + ms);
     return hold;
   }
   return null;

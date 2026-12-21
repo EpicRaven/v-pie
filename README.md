@@ -133,9 +133,24 @@ Agents get `remote_exec` and `remote_read_file`, and each machine's commands sho
 
 ## Mock vs live
 
-With no key, V-Pie runs a **scripted mock squad**. It's free and deterministic, so you can try the whole UI. To switch to live mode, add an Anthropic API key under **Models & keys**, or set `ANTHROPIC_API_KEY` in `.env` (or in `~/.config/v-pie/env` for the .deb). The key is stored encrypted with AES-256-GCM, and V-Pie fetches the models available to it so you can choose a model and effort level for each agent on the **Agents** page. To force mock mode, set `VPIE_MOCK=1`.
+With no key, V-Pie runs a **scripted mock squad**. It's free and deterministic, so you can try the whole UI. To switch to live mode, add a key for any provider under **Models & Keys** (see below), or set `ANTHROPIC_API_KEY` in `.env` (or in `~/.config/v-pie/env` for the .deb). The key is stored encrypted with AES-256-GCM, and V-Pie fetches the models available to it so you can choose a model and effort level for each agent on the **Agents** page. To force mock mode, set `VPIE_MOCK=1`.
 
 Default models: Atlas uses `claude-opus-5-5`; Pixel, Forge and Sentinel use `claude-sonnet-5-5`; Scribe uses `claude-haiku-5-5`. Opus and Sonnet requests turn on server-side refusal fallback (`fallbacks: "default"`).
+
+## Model providers
+
+Agents can run on models from any of these providers, not only Claude. Add one under **Models & Keys**. V-Pie then reads the provider's own model list, and you choose a model for each agent, or one model for every agent.
+
+| Group | Providers |
+|---|---|
+| Frontier labs | Anthropic (native), OpenAI, Google Gemini, xAI (Grok), Mistral, DeepSeek, Moonshot (Kimi), Alibaba Qwen, Z.ai (GLM), Cohere, Perplexity |
+| Fast inference | Groq, Cerebras, SambaNova, Together AI, Fireworks AI, DeepInfra, Nebius AI Studio, Novita AI |
+| Routers & hubs | OpenRouter, Hugging Face, NVIDIA NIM |
+| Cloud | Azure OpenAI |
+| Run locally (no key, no cost) | Ollama, LM Studio, vLLM / llama.cpp / any local server |
+| Custom | Any OpenAI-compatible URL, any Anthropic-compatible URL |
+
+Everything other than Anthropic goes through the OpenAI Chat Completions format, which most providers support. Tool calls are translated in both directions, so agents keep all of V-Pie's tools. MCP connectors, prompt-cache controls and effort levels work only on Claude models. Enter a provider's prices per million tokens and budgets and the Wallet will count its usage. Local models cost $0. A key is only sent over https, except to localhost.
 
 ## How it works
 

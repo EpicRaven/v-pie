@@ -3,7 +3,8 @@ import { getAgent, llmAgents } from "./agents.js";
 import { config } from "./config.js";
 import { db } from "./db.js";
 import { getInstalled } from "./skills.js";
-import { anthropicClient, credentialSource } from "./providers.js";
+import { anthropicClient, compatClient, credentialSource, hasAnthropic, routeFor, type RemoteRoute } from "./providers.js";
+import { callOpenAI } from "./openai-adapter.js";
 import { getTask } from "./tasks.js";
 import type { Job } from "./types.js";
 
@@ -18,7 +19,20 @@ export const testHooks: { failNext: unknown } = { failNext: null };
 export async function callModel(params: Params, ctx: ModelCtx): Promise<Msg> {
   if (testHooks.failNext) { const e = testHooks.failNext; testHooks.failNext = null; throw e; }
   if (credentialSource() === "mock") return mock(params, ctx);
+  const r = routeFor(params.model);
+  if (r.kind !== "anthropic") return callRemote(params, r);
+  if (!hasAnthropic()) throw new Error(`This agent uses ${params.model}, but no Anthropic key is set. Add one in Models & Keys, or pick a model from another provider for this agent.`);
   return anthropicClient().beta.messages.create(params);
+}
+
+/** A model on another provider (exported for tests). */
+export async function callRemote(params: Params, r: RemoteRoute): Promise<Msg> {
+  if (r.kind === "openai") return callOpenAI(params, r);
+  {
+    // Plain Messages API: no betas, fallbacks, effort or MCP; gateways often reject unknown fields.
+    const { betas, fallbacks, output_config, mcp_servers, cache_control, ...rest } = params as any;
+    return compatClient(r).messages.create({ ...rest, model: r.model, tools: (rest.tools ?? []).filter((t: any) => t.input_schema) }) as any;
+  }
 }
 
 // ---------------------------------------------------------------------------

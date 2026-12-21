@@ -10,6 +10,7 @@ import { refreshExpiring } from "./oauth.js";
 import { effective, limits } from "./cost.js";
 import { callSucceeded, holdForError, holdState, waitForCredits } from "./hold.js";
 import { callModel } from "./model.js";
+import { isAnthropicModel } from "./providers.js";
 import { executeTool, TOOLS } from "./tools.js";
 import { getInstalled } from "./skills.js";
 import { getTask, updateTask } from "./tasks.js";
@@ -105,8 +106,9 @@ export async function runJob(job: Job): Promise<void> {
       }
 
       await refreshExpiring(); // OAuth connector tokens
-      const mcp = mcpServersForRequest(agent.id);
       const eff = effective(agent); // cost mode: model / effort / max_tokens for this call
+      // MCP connectors run through Anthropic's API; agents on other providers work without them.
+      const mcp = isAnthropicModel(eff.model) ? mcpServersForRequest(agent.id) : [];
       const betas = [
         ...(FALLBACK_MODELS.has(eff.model) ? ["server-side-fallback-2026-07-01"] : []),
         ...(mcp.length ? ["mcp-client-2025-11-20"] : []),
@@ -192,7 +194,7 @@ export async function runJob(job: Job): Promise<void> {
       if (stop) break;
     }
   } catch (e) {
-    const msg = e instanceof Anthropic.APIError ? `API error ${e.status}: ${e.message}` : (e as Error).message;
+    const msg = e instanceof Anthropic.APIError ? `API error ${e.status}: ${e.message}` : (e as Error).message; // ProviderError messages already name the provider
     emit(job.squadId, "agent.error", agent.id, { error: msg });
     if (job.taskId && getTask(job.taskId)?.status !== "done") updateTask(job.taskId, { status: "failed" }, agent.id, msg);
   } finally {

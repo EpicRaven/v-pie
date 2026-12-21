@@ -126,7 +126,7 @@ function harden(contents) {
 }
 
 const LOADING = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
-  font:14px system-ui,sans-serif;color:#71717A;background:#FAFAFA"><div style="text-align:center"><svg width="56" height="56" viewBox="0 0 64 64">
+  font:14px system-ui,sans-serif;color:#71717A;background:#FAFAFA;-webkit-app-region:drag"><div style="text-align:center"><svg width="56" height="56" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="16" fill="#EEF0FF"/><path d="M32 14a18 18 0 1 0 18 18H32z" fill="#4F46E5"/></svg>
   <div style="margin-top:14px">Starting V-Pie…</div></div></body></html>`)}`;
 
@@ -134,9 +134,12 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1024, minHeight: 640, title: "V-Pie", icon: ICON, show: false,
     backgroundColor: "#FAFAFA", autoHideMenuBar: true,
+    // No stock (dark GTK) title bar: the app's own white top bar is the title bar, with light window buttons drawn over its right end.
+    titleBarStyle: "hidden", titleBarOverlay: { color: "#FFFFFF", symbolColor: "#52525B", height: 58 },
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true },
   });
   harden(win.webContents);
+  win.webContents.setUserAgent(`${win.webContents.getUserAgent()} VPieDesktop/${app.getVersion()}`);
   win.once("ready-to-show", () => win.show());
   win.on("closed", () => { win = null; });
   win.loadURL(LOADING);

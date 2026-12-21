@@ -1,7 +1,7 @@
 {
   "name": "v-pie-desktop",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "V-Pie desktop shell: runs the local server and shows the app in its own window",
   "main": "main.cjs",
   "scripts": {

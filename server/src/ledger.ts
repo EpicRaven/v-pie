@@ -1,5 +1,6 @@
 import { budgets, getSetting, setSetting } from "./settings.js";
 import { db } from "./db.js";
+import { priceFor } from "./providers.js";
 
 /** USD per million tokens. Cache writes use the 5-minute TTL price (1.25x input).
  *  Prices from the Claude docs at time of writing - verify against the pricing page. */
@@ -13,7 +14,8 @@ const FALLBACK = { in: 4, out: 20, read: 0.4 };
 export interface Usage { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }
 
 export function record(squadId: string, taskId: string | null, agent: string, model: string, u: Usage) {
-  const p = PRICES[model] ?? FALLBACK;
+  // Other providers: the prices you set for them (unset → $0 and the Wallet flags it); local models are free.
+  const p = PRICES[model] ?? (model.startsWith("key_") ? priceFor(model) ?? { in: 0, out: 0, read: 0 } : FALLBACK);
   const write = u.cache_creation_input_tokens ?? 0, read = u.cache_read_input_tokens ?? 0;
   const cost = (u.input_tokens * p.in + write * p.in * 1.25 + read * p.read + u.output_tokens * p.out) / 1e6;
   const uncached = ((u.input_tokens + write + read) * p.in + u.output_tokens * p.out) / 1e6;

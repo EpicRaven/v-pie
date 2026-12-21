@@ -1,0 +1,53 @@
+/** Model providers V-Pie can run agents on.
+ *  - anthropic: native Messages API (prompt caching, MCP connector, refusal fallback, effort)
+ *  - openai: any OpenAI-compatible Chat Completions API with tool calling (most providers, and local servers)
+ *  - anthropic-compatible: a gateway that speaks the Anthropic Messages API at another base URL
+ *  Base URLs are each provider's documented OpenAI-compatible endpoint; you can edit them when adding one. */
+export type ProviderKind = "anthropic" | "openai" | "anthropic-compatible";
+export interface Preset {
+  id: string; name: string; kind: ProviderKind; group: "Frontier labs" | "Fast inference" | "Routers & hubs" | "Cloud" | "Run locally" | "Custom";
+  baseUrl: string; keyUrl?: string; needsKey: boolean; note?: string;
+  /** api.openai.com wants max_completion_tokens; most compatible servers take max_tokens. */
+  tokensParam?: "max_tokens" | "max_completion_tokens";
+}
+
+export const PRESETS: Preset[] = [
+  { id: "anthropic", name: "Anthropic", kind: "anthropic", group: "Frontier labs", baseUrl: "https://api.anthropic.com", keyUrl: "https://console.anthropic.com/settings/keys", needsKey: true,
+    note: "Native: prompt caching, MCP connectors, refusal fallback and effort levels." },
+  { id: "openai", name: "OpenAI", kind: "openai", group: "Frontier labs", baseUrl: "https://api.openai.com/v1", keyUrl: "https://platform.openai.com/api-keys", needsKey: true, tokensParam: "max_completion_tokens" },
+  { id: "gemini", name: "Google Gemini", kind: "openai", group: "Frontier labs", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keyUrl: "https://aistudio.google.com/apikey", needsKey: true },
+  { id: "xai", name: "xAI (Grok)", kind: "openai", group: "Frontier labs", baseUrl: "https://api.x.ai/v1", keyUrl: "https://console.x.ai/", needsKey: true },
+  { id: "mistral", name: "Mistral", kind: "openai", group: "Frontier labs", baseUrl: "https://api.mistral.ai/v1", keyUrl: "https://console.mistral.ai/api-keys", needsKey: true },
+  { id: "deepseek", name: "DeepSeek", kind: "openai", group: "Frontier labs", baseUrl: "https://api.deepseek.com/v1", keyUrl: "https://platform.deepseek.com/api_keys", needsKey: true },
+  { id: "moonshot", name: "Moonshot (Kimi)", kind: "openai", group: "Frontier labs", baseUrl: "https://api.moonshot.ai/v1", keyUrl: "https://platform.moonshot.ai/console/api-keys", needsKey: true },
+  { id: "qwen", name: "Alibaba Qwen", kind: "openai", group: "Frontier labs", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", keyUrl: "https://modelstudio.console.alibabacloud.com/", needsKey: true },
+  { id: "zai", name: "Z.ai (GLM)", kind: "openai", group: "Frontier labs", baseUrl: "https://api.z.ai/api/paas/v4", keyUrl: "https://z.ai/manage-apikey/apikey-list", needsKey: true },
+  { id: "cohere", name: "Cohere", kind: "openai", group: "Frontier labs", baseUrl: "https://api.cohere.ai/compatibility/v1", keyUrl: "https://dashboard.cohere.com/api-keys", needsKey: true },
+  { id: "perplexity", name: "Perplexity", kind: "openai", group: "Frontier labs", baseUrl: "https://api.perplexity.ai", keyUrl: "https://www.perplexity.ai/settings/api", needsKey: true,
+    note: "Search-grounded answers; tool calling is limited, so it suits research agents more than builders." },
+
+  { id: "groq", name: "Groq", kind: "openai", group: "Fast inference", baseUrl: "https://api.groq.com/openai/v1", keyUrl: "https://console.groq.com/keys", needsKey: true },
+  { id: "cerebras", name: "Cerebras", kind: "openai", group: "Fast inference", baseUrl: "https://api.cerebras.ai/v1", keyUrl: "https://cloud.cerebras.ai/", needsKey: true },
+  { id: "sambanova", name: "SambaNova", kind: "openai", group: "Fast inference", baseUrl: "https://api.sambanova.ai/v1", keyUrl: "https://cloud.sambanova.ai/apis", needsKey: true },
+  { id: "together", name: "Together AI", kind: "openai", group: "Fast inference", baseUrl: "https://api.together.xyz/v1", keyUrl: "https://api.together.ai/settings/api-keys", needsKey: true },
+  { id: "fireworks", name: "Fireworks AI", kind: "openai", group: "Fast inference", baseUrl: "https://api.fireworks.ai/inference/v1", keyUrl: "https://fireworks.ai/account/api-keys", needsKey: true },
+  { id: "deepinfra", name: "DeepInfra", kind: "openai", group: "Fast inference", baseUrl: "https://api.deepinfra.com/v1/openai", keyUrl: "https://deepinfra.com/dash/api_keys", needsKey: true },
+  { id: "nebius", name: "Nebius AI Studio", kind: "openai", group: "Fast inference", baseUrl: "https://api.studio.nebius.com/v1", keyUrl: "https://studio.nebius.com/settings/api-keys", needsKey: true },
+  { id: "novita", name: "Novita AI", kind: "openai", group: "Fast inference", baseUrl: "https://api.novita.ai/v3/openai", keyUrl: "https://novita.ai/settings/key-management", needsKey: true },
+
+  { id: "openrouter", name: "OpenRouter", kind: "openai", group: "Routers & hubs", baseUrl: "https://openrouter.ai/api/v1", keyUrl: "https://openrouter.ai/keys", needsKey: true,
+    note: "One key for hundreds of models from many providers." },
+  { id: "huggingface", name: "Hugging Face", kind: "openai", group: "Routers & hubs", baseUrl: "https://router.huggingface.co/v1", keyUrl: "https://huggingface.co/settings/tokens", needsKey: true },
+  { id: "nvidia", name: "NVIDIA NIM", kind: "openai", group: "Routers & hubs", baseUrl: "https://integrate.api.nvidia.com/v1", keyUrl: "https://build.nvidia.com/", needsKey: true },
+
+  { id: "azure", name: "Azure OpenAI", kind: "openai", group: "Cloud", baseUrl: "https://YOUR-RESOURCE.openai.azure.com/openai/v1", keyUrl: "https://portal.azure.com/", needsKey: true,
+    note: "Replace YOUR-RESOURCE with your resource name. Model ids are your deployment names." },
+
+  { id: "ollama", name: "Ollama", kind: "openai", group: "Run locally", baseUrl: "http://localhost:11434/v1", needsKey: false, note: "Free, on your computer. Pick a model that supports tool calling (e.g. qwen3, llama3.1)." },
+  { id: "lmstudio", name: "LM Studio", kind: "openai", group: "Run locally", baseUrl: "http://localhost:1234/v1", needsKey: false, note: "Start the local server in LM Studio first." },
+  { id: "vllm", name: "vLLM / llama.cpp / LocalAI", kind: "openai", group: "Run locally", baseUrl: "http://localhost:8000/v1", needsKey: false, note: "Any server with an OpenAI-compatible /v1 API." },
+
+  { id: "custom-openai", name: "Custom (OpenAI-compatible)", kind: "openai", group: "Custom", baseUrl: "https://", needsKey: false, note: "Any endpoint that implements /chat/completions with tool calling." },
+  { id: "custom-anthropic", name: "Custom (Anthropic-compatible)", kind: "anthropic-compatible", group: "Custom", baseUrl: "https://", needsKey: false, note: "A gateway or provider that speaks the Anthropic Messages API." },
+];
+export const presetOf = (id: string) => PRESETS.find((p) => p.id === id);

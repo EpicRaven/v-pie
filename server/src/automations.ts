@@ -3,7 +3,7 @@ import { bus, emit } from "./bus.js";
 import { db, json, uid } from "./db.js";
 import { dropTask } from "./orchestrator.js";
 import { listMachines, machinesLine } from "./machines.js";
-import { anthropicClient, credentialSource } from "./providers.js";
+import { anthropicClient, credentialSource, hasAnthropic } from "./providers.js";
 import { audit } from "./settings.js";
 import type { VEvent } from "./types.js";
 
@@ -150,7 +150,7 @@ function heuristic(text: string) {
 
 export async function draftFromText(text: string) {
   const fallback = heuristic(text);
-  if (credentialSource() === "mock") return { ...fallback, by: "rules" as const };
+  if (credentialSource() === "mock" || !hasAnthropic()) return { ...fallback, by: "rules" as const };
   try {
     const res = await anthropicClient().messages.create({
       model: "claude-haiku-5-5", max_tokens: 800,

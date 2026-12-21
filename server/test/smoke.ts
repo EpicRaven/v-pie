@@ -278,6 +278,83 @@ console.log("remote machines (ssh)");
   srv.close();
 }
 
+console.log("model providers");
+{
+  const http = await import("node:http");
+  const { callRemote } = await import("../src/model.js");
+  const { routeFor } = await import("../src/providers.js");
+  const { record } = await import("../src/ledger.js");
+  const { TOOLS } = await import("../src/tools.js");
+  const seen: any = {};
+  const srv = http.createServer(async (req, res) => {
+    let body = ""; for await (const c of req) body += c;
+    const send = (code: number, j: unknown) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(j)); };
+    if (req.url?.startsWith("/bad/")) return send(401, { error: { message: "Incorrect API key provided" } });
+    // OpenAI-compatible
+    if (req.url === "/oai/v1/models") return send(200, { object: "list", data: [{ id: "llama-tools-8b" }, { id: "qwen3-coder" }] });
+    if (req.url === "/oai/v1/chat/completions") {
+      seen.oai = JSON.parse(body); seen.auth = req.headers.authorization;
+      return send(200, { choices: [{ finish_reason: "tool_calls", message: { role: "assistant", content: "Writing it.",
+        tool_calls: [{ id: "call_1", type: "function", function: { name: "write_file", arguments: '{"path":"a.txt","content":"hi"}' } }] } }],
+        usage: { prompt_tokens: 1000, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 400 } } });
+    }
+    // Anthropic-compatible
+    if (req.url?.startsWith("/ant/v1/models")) return send(200, { data: [{ id: "glm-4.6", display_name: "GLM 4.6", type: "model", created_at: "2026-01-01T00:00:00Z" }], has_more: false, first_id: "glm-4.6", last_id: "glm-4.6" });
+    if (req.url === "/ant/v1/messages") {
+      seen.ant = JSON.parse(body);
+      return send(200, { id: "msg_1", type: "message", role: "assistant", model: "glm-4.6", content: [{ type: "text", text: "done" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 2 } });
+    }
+    send(404, {});
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  const base = `http://127.0.0.1:${(srv.address() as any).port}`;
+
+  const presets = (await api("GET", "/api/providers/presets")).body;
+  ok(["openai", "gemini", "xai", "mistral", "deepseek", "groq", "openrouter", "ollama", "custom-openai", "custom-anthropic"].every((id) => presets.some((p: any) => p.id === id)), "the provider gallery lists OpenAI-compatible, routers, local and custom providers");
+  ok((await api("POST", "/api/settings/keys", { preset: "custom-openai", baseUrl: "http://example.com/v1", key: "sk-remote-123456" })).status === 400, "a key is never sent over plain http to a remote host");
+  const bad = await api("POST", "/api/settings/keys", { preset: "custom-openai", baseUrl: `${base}/bad/v1`, key: "sk-wrong-123456" });
+  ok(bad.status === 400 && /rejected/.test(bad.body.error) && !(await api("GET", "/api/settings/keys")).body.keys.length, "a rejected key isn't kept");
+
+  const add = await api("POST", "/api/settings/keys", { preset: "custom-openai", label: "Local box", baseUrl: `${base}/oai/v1`, key: "sk-local-abcdef", priceIn: 0.5, priceOut: 1.5 });
+  ok(add.status === 200 && add.body.found === 2 && add.body.key.last4 === "cdef" && !JSON.stringify(add.body).includes("sk-local"), "adding an OpenAI-compatible provider fetches its models; the key never comes back");
+  const ref = `${add.body.key.id}:qwen3-coder`;
+  ok(add.body.models.some((m: any) => m.id === ref && m.providerLabel === "Local box"), "its models are namespaced by provider");
+
+  const params: any = { model: ref, max_tokens: 900, system: [{ type: "text", text: "squad header" }, { type: "text", text: "you are Forge" }],
+    tools: [...TOOLS, { type: "mcp_toolset", mcp_server_name: "x" }], betas: ["x"], output_config: { effort: "low" },
+    messages: [{ role: "user", content: "build it" },
+      { role: "assistant", content: [{ type: "text", text: "listing" }, { type: "tool_use", id: "toolu_9", name: "list_files", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_9", content: "a.txt" }, { type: "text", text: "[feed] Pixel: go" }] }] };
+  const out = await callRemote(params, routeFor(ref) as any);
+  const o = seen.oai;
+  ok(o.model === "qwen3-coder" && o.messages[0].role === "system" && o.messages[0].content.includes("you are Forge") && o.max_tokens === 900 && seen.auth === "Bearer sk-local-abcdef",
+    "request: system prompt, model id and key are translated");
+  ok(o.messages[2].tool_calls[0].id === "toolu_9" && o.messages[3].role === "tool" && o.messages[3].tool_call_id === "toolu_9" && o.messages[4].content === "[feed] Pixel: go",
+    "request: tool calls and results keep their ids and order");
+  ok(o.tools.length === TOOLS.length && o.tools[0].type === "function" && !JSON.stringify(o).includes("mcp_toolset") && !("output_config" in o), "request: V-Pie tools become functions; Anthropic-only fields are dropped");
+  const tu: any = out.content.find((b: any) => b.type === "tool_use");
+  ok(out.stop_reason === "tool_use" && tu?.name === "write_file" && tu.input.path === "a.txt" && out.usage.cache_read_input_tokens === 400 && out.usage.input_tokens === 600,
+    "reply: tool calls, stop reason and cached-token usage come back in V-Pie's shape");
+  const { cost } = record("_test", null, "forge", ref, out.usage);
+  ok(Math.abs(cost - (600 * 0.5 + 400 * 0.25 + 50 * 1.5) / 1e6) < 1e-12, "spend uses the prices you set for that provider");
+
+  const ant = await api("POST", "/api/settings/keys", { preset: "custom-anthropic", label: "Gateway", baseUrl: `${base}/ant`, key: "gw-key-123456" });
+  ok(ant.status === 200 && ant.body.found === 1, "an Anthropic-compatible gateway lists its models too");
+  const aref = `${ant.body.key.id}:glm-4.6`;
+  const aout = await callRemote({ ...params, model: aref, fallbacks: "default" }, routeFor(aref) as any);
+  ok(aout.content[0].type === "text" && seen.ant.model === "glm-4.6" && !("betas" in seen.ant) && !("fallbacks" in seen.ant) && !("output_config" in seen.ant),
+    "Anthropic-compatible calls send the plain Messages API");
+
+  const before = (await api("GET", "/api/agents")).body.filter((a: any) => a.kind === "llm").map((a: any) => [a.id, a.model]);
+  const use = await api("POST", "/api/agents/use-model", { model: ref });
+  ok(use.body.changed === before.length && (await api("GET", "/api/agents")).body.filter((a: any) => a.kind === "llm").every((a: any) => a.model === ref), "one switch moves every agent to a model");
+  for (const [id, model] of before) await api("PATCH", `/api/agents/${id}`, { model });
+  await api("DELETE", `/api/settings/keys/${add.body.key.id}`);
+  ok(!(await api("GET", "/api/models")).body.some((m: any) => m.id === ref) && /removed/.test((() => { try { routeFor(ref); return ""; } catch (e) { return (e as Error).message; } })()),
+    "removing a provider removes its models, and agents still on them get a clear message");
+  srv.close();
+}
+
 console.log(`\n${passed} checks passed`);
 await app.close();
 process.exit(0);

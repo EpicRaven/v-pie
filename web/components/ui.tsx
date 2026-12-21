@@ -49,7 +49,8 @@ export const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour:
 export const usd = (n: number | null | undefined, d = 2) => (n === null || n === undefined ? "—" : `$${n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(d)}`);
 export const pct = (n: number | null | undefined) => (n === null || n === undefined ? "—" : `${Math.round(n * 100)}%`);
 export const num = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k` : String(Math.round(n)));
-export const modelLabel = (m: string) => m === "-" ? "deterministic" : m.replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/-(\d+)$/, " $1").replace(/^./, (c) => c.toUpperCase());
+/** "claude-sonnet-5-5" → "Sonnet 5.5"; models from other providers ("key_x:org/model") show their own id. */
+export const modelLabel = (m: string) => m === "-" ? "deterministic" : /^key_[^:]+:/.test(m) ? m.replace(/^key_[^:]+:/, "").split("/").pop()! : m.replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/-(\d+)$/, " $1").replace(/^./, (c) => c.toUpperCase());
 
 export function StatusChip({ status }: { status: string }) {
   const map: Record<string, [string, string]> = {

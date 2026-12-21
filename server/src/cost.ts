@@ -1,4 +1,5 @@
 import { config } from "./config.js";
+import { claudeUsable } from "./providers.js";
 import { audit, getSetting, setSetting } from "./settings.js";
 import type { AgentDef } from "./types.js";
 
@@ -23,7 +24,8 @@ const UP: Record<string, string> = { low: "medium", medium: "high", high: "xhigh
 export function effective(agent: AgentDef): { model: string; effort: string; maxTokens: number } {
   const m = costMode();
   // Custom models picked by you (non-Anthropic ids, or models you set) are only adjusted in effort.
-  const builtin = agent.builtin && agent.model.startsWith("claude-");
+  // (Only when Claude is available: someone running on other providers keeps their models.)
+  const builtin = agent.builtin && agent.model.startsWith("claude-") && claudeUsable();
   if (m === "economy") {
     const model = !builtin ? agent.model : agent.id === "atlas" ? "claude-sonnet-5-5" : "claude-haiku-5-5";
     return { model, effort: "low", maxTokens: 8000 };

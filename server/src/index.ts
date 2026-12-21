@@ -20,7 +20,8 @@ import { db } from "./db.js";
 import { listInbox, resolveItem, type Resolution } from "./inbox.js";
 import { wallet } from "./ledger.js";
 import { dropTask, onMentions, queueStats } from "./orchestrator.js";
-import { addKey, credentialSource, deleteKey, fetchModels, listKeys, listModels } from "./providers.js";
+import { addKey, addModelManually, credentialSource, deleteKey, fetchModels, getProvider, hasAnthropic, listKeys, listModels, setProviderPrices, type AddProvider } from "./providers.js";
+import { PRESETS, presetOf } from "./provider-catalog.js";
 import { listTasks } from "./tasks.js";
 import type { AgentDef, VEvent } from "./types.js";
 
@@ -100,19 +101,48 @@ app.patch<{ Params: { id: string }; Body: Partial<AgentDef> }>("/api/agents/:id"
 });
 
 // Settings → Models & keys
-app.get("/api/settings/keys", async () => ({ keys: listKeys(), mode: credentialSource() }));
-app.post<{ Body: { provider?: "anthropic"; label?: string; key: string } }>("/api/settings/keys", async (req, reply) => {
-  const key = (req.body?.key ?? "").trim();
-  if (key.length < 20) return reply.code(400).send({ error: "That doesn't look like an API key." });
-  const k = addKey(req.body.provider ?? "anthropic", req.body.label ?? "", key);
-  try { const models = await fetchModels(); audit("key.added", "you", { last4: k.last4 }); return { key: k, models }; }
-  catch (e) { deleteKey(k.id); return reply.code(400).send({ error: `Key saved but rejected by the provider: ${(e as Error).message}` }); }
+app.get("/api/settings/keys", async () => ({ keys: listKeys(), mode: credentialSource(), anthropic: hasAnthropic() }));
+app.get("/api/providers/presets", async () => PRESETS);
+app.post<{ Body: AddProvider }>("/api/settings/keys", async (req, reply) => {
+  const b = req.body ?? {};
+  const preset = presetOf(b.preset ?? b.provider ?? "anthropic");
+  if (!preset) return reply.code(400).send({ error: "Unknown provider." });
+  const key = (b.key ?? "").trim();
+  if (preset.kind === "anthropic" && key.length < 20) return reply.code(400).send({ error: "That doesn't look like an API key." });
+  let k; try { k = addKey({ ...b, key, preset: preset.id }); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  try {
+    const models = await fetchModels(k.id);
+    audit("key.added", "you", { provider: preset.id, last4: k.last4 });
+    return { key: getProvider(k.id), models, found: models.filter((m) => m.provider === (k.kind === "anthropic" ? "anthropic" : k.id)).length };
+  } catch (e) {
+    const msg = (e as Error).message;
+    // Wrong key or no such endpoint: don't keep it. Anything else (no /models list): keep it and let you add model ids.
+    if (preset.kind === "anthropic" || /\b(401|403|404)\b|unauthor|invalid.*key|ECONNREFUSED|fetch failed|ENOTFOUND/i.test(msg)) {
+      deleteKey(k.id);
+      return reply.code(400).send({ error: /ECONNREFUSED|fetch failed/i.test(msg) ? `Couldn't reach ${k.baseUrl ?? preset.name}. Is it running?` : `The provider rejected it: ${msg}` });
+    }
+    audit("key.added", "you", { provider: preset.id, last4: k.last4 });
+    return { key: getProvider(k.id), models: listModels(), found: 0, warning: `Saved, but its model list didn't load (${msg}). Add model ids by hand.` };
+  }
 });
+app.patch<{ Params: { id: string }; Body: { priceIn?: number | null; priceOut?: number | null } }>("/api/settings/keys/:id", async (req, reply) =>
+  setProviderPrices(req.params.id, req.body?.priceIn ?? null, req.body?.priceOut ?? null) ?? reply.code(404).send({ error: "not found" }));
 app.delete<{ Params: { id: string } }>("/api/settings/keys/:id", async (req) => { deleteKey(req.params.id); audit("key.removed", "you", { id: req.params.id }); return { ok: true }; });
 app.get("/api/models", async () => listModels());
-app.post("/api/models/refresh", async (_req, reply) => {
-  if (credentialSource() === "mock") return reply.code(400).send({ error: "Add an API key first." });
-  try { return await fetchModels(); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+app.post<{ Body: { provider?: string } }>("/api/models/refresh", async (req, reply) => {
+  if (credentialSource() === "mock") return reply.code(400).send({ error: "Add a provider first." });
+  try { return await fetchModels(req.body?.provider); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+});
+app.post<{ Body: { provider: string; model: string } }>("/api/models/manual", async (req, reply) => {
+  try { return addModelManually(String(req.body?.provider ?? ""), String(req.body?.model ?? "").trim()); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+});
+/** One switch for people who don't use Claude: every model-driven agent moves to this model (each change is a new agent version). */
+app.post<{ Body: { model: string } }>("/api/agents/use-model", async (req, reply) => {
+  const model = String(req.body?.model ?? "");
+  if (!listModels().some((m) => m.id === model) && !model.startsWith("claude-")) return reply.code(400).send({ error: "Pick a model from the list." });
+  const changed = listAgents().filter((a) => a.kind === "llm" && a.model !== model);
+  for (const a of changed) saveAgent({ ...a, model });
+  return { changed: changed.length };
 });
 
 app.get("/api/connections", async () => listConnections());
