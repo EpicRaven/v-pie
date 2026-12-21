@@ -40,11 +40,18 @@ export const PRESETS: Preset[] = [
   { id: "nebius", name: "Nebius AI Studio", kind: "openai", group: "Fast inference", baseUrl: "https://api.studio.nebius.com/v1", keyUrl: "https://studio.nebius.com/settings/api-keys", needsKey: true },
   { id: "novita", name: "Novita AI", kind: "openai", group: "Fast inference", baseUrl: "https://api.novita.ai/v3/openai", keyUrl: "https://novita.ai/settings/key-management", needsKey: true },
 
+  { id: "wafer", name: "Wafer", kind: "openai", group: "Fast inference", baseUrl: "https://pass.wafer.ai/v1", keyUrl: "https://wafer.ai/", needsKey: true,
+    note: "Fast GLM and other open models. Base URL comes from a third-party listing; check Wafer's dashboard if model listing fails." },
+  { id: "wally", name: "Wally (RunAnywhere)", kind: "openai", group: "Fast inference", baseUrl: "https://inference.runanywhere.ai/v1", keyUrl: "https://runanywhere.ai/", needsKey: true },
   { id: "openrouter", name: "OpenRouter", kind: "openai", group: "Routers & hubs", baseUrl: "https://openrouter.ai/api/v1", keyUrl: "https://openrouter.ai/keys", needsKey: true,
     note: "One key for hundreds of models from many providers." },
   { id: "huggingface", name: "Hugging Face", kind: "openai", group: "Routers & hubs", baseUrl: "https://router.huggingface.co/v1", keyUrl: "https://huggingface.co/settings/tokens", needsKey: true },
   { id: "experiential", name: "Experiential Labs", kind: "openai", group: "Routers & hubs", baseUrl: "https://api.experientiallabs.ai/v1", keyUrl: "https://platform.experientiallabs.ai/", needsKey: true,
     note: "One OpenAI-compatible key for models from OpenAI, Google, Anthropic, Z.ai, Qwen, DeepSeek and others. If model listing fails, check the base URL in their docs." },
+  { id: "vercel", name: "Vercel AI Gateway", kind: "openai", group: "Routers & hubs", baseUrl: "https://ai-gateway.vercel.sh/v1", keyUrl: "https://vercel.com/dashboard/ai-gateway", needsKey: true,
+    note: "Models are named provider/model, e.g. particle/particle-1." },
+  { id: "llmgateway", name: "LLM Gateway", kind: "openai", group: "Routers & hubs", baseUrl: "https://api.llmgateway.io/v1", keyUrl: "https://llmgateway.io/", needsKey: true,
+    note: "Prefix a model with greenference/ to pin it to Greenference's solar-powered EU datacenters." },
   { id: "nvidia", name: "NVIDIA NIM", kind: "openai", group: "Routers & hubs", baseUrl: "https://integrate.api.nvidia.com/v1", keyUrl: "https://build.nvidia.com/", needsKey: true },
 
   { id: "azure", name: "Azure OpenAI", kind: "openai", group: "Cloud", baseUrl: "https://YOUR-RESOURCE.openai.azure.com/openai/v1", keyUrl: "https://portal.azure.com/", needsKey: true,
