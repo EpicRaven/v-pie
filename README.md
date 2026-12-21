@@ -143,10 +143,10 @@ Agents can run on models from any of these providers, not only Claude. Add one u
 
 | Group | Providers |
 |---|---|
-| Frontier labs | Anthropic (native), OpenAI, Google Gemini, xAI (Grok), Mistral, DeepSeek, Moonshot (Kimi), Alibaba Qwen, Z.ai (GLM), Cohere, Perplexity |
+| Frontier labs | Anthropic (native), OpenAI, Google Gemini, xAI (Grok), Mistral, DeepSeek, Moonshot (Kimi), Alibaba Qwen, Z.ai (GLM), Cohere, Meta Llama API, MiniMax, Tencent Hunyuan, Reka, Inception (Mercury), Perplexity |
 | Fast inference | Groq, Cerebras, SambaNova, Together AI, Fireworks AI, DeepInfra, Nebius AI Studio, Novita AI |
-| Routers & hubs | OpenRouter, Hugging Face, NVIDIA NIM |
-| Cloud | Azure OpenAI |
+| Routers & hubs | OpenRouter, Hugging Face, Experiential Labs, NVIDIA NIM |
+| Cloud | Azure OpenAI, Amazon Bedrock, Google Vertex AI, Cloudflare Workers AI |
 | Run locally (no key, no cost) | Ollama, LM Studio, vLLM / llama.cpp / any local server |
 | Custom | Any OpenAI-compatible URL, any Anthropic-compatible URL |
 

@@ -34,7 +34,7 @@ export function addKey(i: AddProvider | Provider, label?: string, key?: string):
   const base = (a.baseUrl ?? p.baseUrl).trim().replace(/\/+$/, "");
   if (p.kind !== "anthropic") {
     let u: URL; try { u = new URL(base); } catch { throw new Error("base URL is not a valid URL"); }
-    if (!/^https?:$/.test(u.protocol) || /YOUR-RESOURCE/.test(base)) throw new Error("set the base URL for this provider");
+    if (!/^https?:$/.test(u.protocol) || /YOUR-[A-Z-]+/.test(base)) throw new Error("set the base URL for this provider");
     // Keys go only over https, except to this computer (Ollama, LM Studio…).
     if (u.protocol === "http:" && k && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname)) throw new Error("use https to send a key to a remote server");
   }
