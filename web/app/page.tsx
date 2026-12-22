@@ -10,6 +10,9 @@ import { useStore } from "@/lib/store";
 import { REACTIONS } from "@/lib/mood";
 import { StopButton, useHalt } from "@/components/StopButton";
 import { useComposer } from "@/lib/compose";
+import { useTypeAnywhere } from "@/lib/drafts";
+import { ApproveAll } from "@/components/ApproveAll";
+import { Fold, Md } from "@/components/Md";
 
 const IMG = /\.(svg|png|jpe?g|gif|webp)$/i;
 const EXAMPLES = [
@@ -46,6 +49,7 @@ export default function FeedPage() {
   const shared = events.filter((e) => e.type === "resource.shared").slice(-5).reverse();
 
   const items = useMemo(() => buildFeed(events, tasks, inbox), [events, tasks, inbox]);
+  const waiting = [...inbox.values()].filter((i) => i.kind === "approval" && i.status === "pending");
   const halted = useHalt(squad?.status);
   const shown = q ? items.filter((it) => it.text.toLowerCase().includes(q.toLowerCase())) : items;
 
@@ -63,6 +67,7 @@ export default function FeedPage() {
     <div className={`feedwrap ${halted ? "halting" : ""} ${squad?.status === "stopped" ? "is-stopped" : ""}`}>
       <section className="feed">
         <Composer squadId={squadId} running={!!squad && squad.status !== "done" && squad.status !== "stopped"} stopped={squad?.status === "stopped"} onNew={(id) => setSquadId(id)} />
+        {squadId && <ApproveAll squadId={squadId} count={waiting.length} high={waiting.filter((i) => i.risk === "high").length} />}
         {!squadId && <div className="card pad"><Empty title="Drop a task to start a squad">
           <div style={{ margin: "6px 0 14px" }}>Atlas breaks it down, the squad claims the pieces and you watch it build here.</div>
           <div className="col" style={{ gap: 8, alignItems: "center" }}>{EXAMPLES.map((x) => <ExampleButton key={x} text={x} onNew={setSquadId} />)}</div>
@@ -161,6 +166,7 @@ function Composer({ squadId, running, stopped, onNew }: { squadId: string | null
   const { toast } = useStore();
   const asTask = !squadId || mode === "task";
   const { text, setText, staged, unstage, upload, submit: send, busy, err } = useComposer(squadId, asTask, (id) => { onNew(id); setMode("post"); }, toast);
+  useTypeAnywhere(box, squadId ?? "new");
   // Grow with the text (wrapped lines included) up to ~12 lines, then scroll.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
@@ -168,7 +174,7 @@ function Composer({ squadId, running, stopped, onNew }: { squadId: string | null
     const max = 300, h = Math.max(28, el.scrollHeight);
     el.style.height = `${Math.min(h, max)}px`; el.style.overflowY = h > max ? "auto" : "hidden";
   }, [text]);
-  const submit = async () => { const r = await send(); if (r) { setSent(r); setTimeout(() => setSent(""), 1600); } };
+  const submit = async () => { const r = await send(); if (r) { setSent(r); setTimeout(() => setSent(""), 1600); } box.current?.focus(); };
   const [drag, setDrag] = useState(false);
   return <div className={`card composer ${sent ? "sent" : ""} ${drag ? "drag" : ""}`}
     onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDrag(true); } }} onDragLeave={() => setDrag(false)}
@@ -178,7 +184,7 @@ function Composer({ squadId, running, stopped, onNew }: { squadId: string | null
     <div style={{ flex: 1 }}>
       <textarea ref={box} rows={1} data-no-draft value={text} onChange={(e) => setText(e.target.value)}
         onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); upload(fs); } }}
-        placeholder={asTask ? "Drop a task for the squad… describe what to build" : "Message the squad… @Forge, @Pixel, @Atlas — or attach a file"}
+        placeholder={asTask ? "Drop a task for the squad… describe what to build" : "Message the squad… Atlas answers · @Forge, @Pixel or @all for everyone · or attach a file"}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} />
       {asTask && staged.length > 0 && <div className="att">{staged.map((f) => <span key={f.name} className="att-chip"><Icon name="file" size={12} />{f.name}
         <button aria-label={`Remove ${f.name}`} onClick={() => unstage(f)}>×</button></span>)}</div>}
@@ -186,7 +192,7 @@ function Composer({ squadId, running, stopped, onNew }: { squadId: string | null
       {squadId && <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
         <div className="seg"><button className={mode === "post" ? "on" : ""} onClick={() => setMode("post")}>Message this squad</button>
           <button className={mode === "task" ? "on" : ""} onClick={() => setMode("task")}>New task</button></div>
-        {!running && mode === "post" && <span className="hint" style={{ flex: "1 1 220px", minWidth: 0 }}>{stopped ? "You stopped this squad. Tagging an agent (or Restart) wakes it up." : "This squad finished. Tagging an agent wakes it up."}</span>}
+        {!running && mode === "post" && <span className="hint" style={{ flex: "1 1 220px", minWidth: 0 }}>{stopped ? "You stopped this squad. Any message wakes it up: Atlas answers, or the agent you tag." : "This squad finished. Keep talking: Atlas answers, or the agent you tag."}</span>}
       </div>}
     </div>
     <div className="acts2">
@@ -198,7 +204,7 @@ function Composer({ squadId, running, stopped, onNew }: { squadId: string | null
 }
 
 // ---------------------------------------------------------------------------
-type Item = { key: string; text: string; node: ReactNode };
+type Item = { key: string; text: string; node: ReactNode; ran?: InboxItem[] };
 
 function buildFeed(events: VEvent[], tasks: Task[], inbox: Map<string, InboxItem>): Item[] {
   const out: Item[] = [];
@@ -218,6 +224,11 @@ function buildFeed(events: VEvent[], tasks: Task[], inbox: Map<string, InboxItem
       flush(); out.push({ key: `plan${e.id}`, text: "plan " + tasks.map((t) => t.title).join(" "), node: <PlanCard e={e} tasks={tasks.filter((t) => d.taskIds?.includes(t.id))} events={events} /> });
     } else if (e.type === "resource.shared") {
       flush(); out.push({ key: `r${e.id}`, text: `${e.actor} shared ${d.path} ${d.note}`, node: <ShareCard e={e} /> });
+    } else if (e.type === "inbox.created" && d.item.kind === "approval" && (inbox.get(d.item.id) ?? d.item).status !== "pending") {
+      // Commands you already decided fold into one line.
+      const it = inbox.get(d.item.id) ?? d.item, last = out[out.length - 1];
+      if (last?.ran) { last.ran.push(it); last.text += ` ${it.title}`; }
+      else { flush(); const ran = [it]; out.push({ key: `ran${e.id}`, text: it.title, ran, node: <RanFeed items={ran} /> }); }
     } else if (e.type === "inbox.created" && d.item.kind !== "mention") {
       flush(); out.push({ key: `i${e.id}`, text: `${d.item.title} ${JSON.stringify(d.item.detail)}`, node: <AskCard item={inbox.get(d.item.id) ?? d.item} events={events} /> });
     } else if (e.type === "tool.finished" && !d.cached) {
@@ -282,7 +293,7 @@ function PostCard({ e, tasks, rx = [] }: { e: VEvent; tasks: Task[]; rx?: Rx }) 
     : task ? `on “${task.title}”` : e.type === "agent.note" ? "note" : undefined;
   return <div className={`card post ${youTagged && e.actor !== "you" ? "ask" : ""} ${e.actor === "you" ? "mine" : ""}`}>
     <PostHead actor={e.actor} sub={sub} ts={e.ts} />
-    <div className="pb"><Rich text={e.data.text} /></div>
+    <div className="pb">{e.actor === "you" ? <Rich text={e.data.text} /> : <Fold max={260}><Md text={e.data.text} /></Fold>}</div>
     <Reactions e={e} rx={rx} />
   </div>;
 }
@@ -333,6 +344,22 @@ function HookCard({ e }: { e: VEvent }) {
     <div className="pb"><div className="toolcard"><span className="k">$</span> {e.data.command}{"\n"}
       {ok ? <span className="okc">✓ exit 0</span> : <span className="bad">✗ exit {e.data.exitCode}</span>} · {e.data.ms}ms{e.data.cached ? " · cached" : ""}
       {out && <>{"\n"}<span className="muted">{out}</span></>}</div></div>
+  </div>;
+}
+
+function RanFeed({ items }: { items: InboxItem[] }) {
+  const name = useNames();
+  const [open, setOpen] = useState(false);
+  const cmd = (i: InboxItem) => String(i.detail?.command ?? i.detail?.path ?? i.title);
+  const denied = items.filter((i) => i.status === "denied").length;
+  return <div className={`ran-feed ${open ? "open" : ""}`}>
+    <button className="ran-line" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <span className="ran-lbl">{items.length === 1
+        ? <>{items[0].status === "approved" ? "✓ Approved" : items[0].status === "denied" ? "✕ Denied" : "Dismissed"} for <b>{name(items[0].agent)}</b>: <code>{cmd(items[0])}</code></>
+        : <>✓ {items.length - denied} commands approved{denied ? ` · ${denied} denied` : ""} <span className="ran-who">· {[...new Set(items.map((i) => name(i.agent)))].join(", ")}</span></>}</span>
+      <span className="ran-chev"><Icon name="chevron" size={13} /></span></button>
+    {open && <div className="ran-list">{items.map((i) => <div key={i.id} className={`ran-item ${i.status}`}>
+      <span className="ran-ag">{name(i.agent)}</span><code title={cmd(i)}>{cmd(i)}</code><span className="ran-st">{i.status === "approved" ? "✓" : i.status === "denied" ? "✕" : "–"}</span></div>)}</div>}
   </div>;
 }
 

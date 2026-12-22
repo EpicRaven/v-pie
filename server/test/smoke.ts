@@ -493,6 +493,30 @@ console.log("appearance, personas, reactions, artifacts, this computer");
   ok((await api("POST", `/api/squads/${st}/restart`)).status === 200 && (await api("POST", `/api/squads/${st}/restart`)).status === 409, "restart only applies to a stopped squad");
   await api("POST", `/api/squads/${st}/stop`);
 
+  // Approve all, keep approving, and policy changes that apply at once.
+  {
+    const { createItem } = await import("../src/inbox.js");
+    const sqA = st;
+    const a1 = createItem(sqA, "approval", "forge", "Run `curl https://a.b`", { command: "curl https://a.b" }, "medium");
+    const a2 = createItem(sqA, "approval", "pixel", "Run `curl https://c.d`", { command: "curl https://c.d" }, "medium");
+    const q = createItem(sqA, "question", "pixel", "Which colour?", { options: ["blue"] }, "low");
+    const r = await api("POST", "/api/inbox/approve-all", { squadId: sqA, keepApproving: true });
+    const d1 = await a1.wait, d2 = await a2.wait;
+    ok(r.body.approved === 2 && d1.decision === "approved" && d2.decision === "approved", "Approve all approves every waiting command in a squad");
+    ok((db.prepare("SELECT status FROM inbox WHERE id = ?").get(q.item.id) as any).status === "pending", "Approve all leaves questions for you");
+    ok((await api("GET", `/api/squads/${sqA}/auto-approve`)).body.on === true, "keep approving turns on auto-approve for that squad");
+    await api("POST", `/api/squads/${sqA}/auto-approve`, { on: false });
+    ok((await api("GET", `/api/squads/${sqA}/auto-approve`)).body.on === false, "auto-approve can be turned off");
+
+    const n1 = createItem(sqA, "approval", "forge", "Run `curl https://e.f`", { command: "curl https://e.f" }, "medium");
+    const n2 = createItem(sqA, "approval", "forge", "Run `rm old.txt`", { command: "rm old.txt" }, "medium");
+    const pr = await api("POST", "/api/governance/policies", { network: "allow", delete: "block" });
+    ok((await n1.wait).decision === "approved" && pr.body.applied.approved >= 1, "allowing a category approves what was already waiting in it");
+    ok((await n2.wait).decision === "denied" && pr.body.applied.denied >= 1, "blocking a category denies what was already waiting in it");
+    ok(checkCommand("curl https://x.y").action === "allow", "new commands follow the changed policy at once");
+    await api("POST", "/api/governance/policies", { network: "ask", delete: "ask" });
+  }
+
   const { PRESETS } = await import("../src/provider-catalog.js");
   ok(PRESETS.some((p: any) => p.id === "adaption" && p.baseUrl === "https://api.prod.adaptionlabs.ai/api/v1"), "Adaption Labs is a provider preset");
 }

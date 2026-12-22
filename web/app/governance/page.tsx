@@ -30,6 +30,8 @@ function describe(a: Audit, name: (id: string) => string): string {
     case "review.approved": return "Approved the review";
     case "review.changes": return "Requested changes";
     case "checkpoint.restored": return `Restored checkpoint “${d.label ?? ""}”`;
+    case "policy.applied": return `Policy change applied to waiting approvals: ${d.approved ?? 0} approved, ${d.denied ?? 0} denied`;
+    case "inbox.approve_all": return `Approved all ${d.count ?? 0} waiting commands${d.keepApproving ? " and turned on auto-approve" : ""}`;
     case "automation.saved": return `Saved automation ${d.name ?? ""}`;
     case "automation.deleted": return "Deleted an automation";
     case "machine.added": return `Added remote machine ${d.id} (${d.host})`;
@@ -57,22 +59,31 @@ export default function GovernancePage() {
   const name = useNames();
   const [p, setP] = useState<Record<string, Action> | null>(null);
   useEffect(() => { if (g && !p) setP(g.policies); }, [g, p]);
-  const dirty = !!(g && p && JSON.stringify(g.policies) !== JSON.stringify(p));
-  const save = async () => { if (!p) return; await post("/api/governance/policies", p); reload(); toast("Policy saved"); };
+  // Each click saves and applies at once; approvals already waiting are re-checked by the engine.
+  const [saving, setSaving] = useState<string | null>(null);
+  const choose = async (cat: string, label: string, a: Action) => {
+    if (!p || p[cat] === a) return;
+    const prev = p; setP({ ...p, [cat]: a }); setSaving(cat);
+    try {
+      const r = await post<{ applied?: { approved: number; denied: number } }>("/api/governance/policies", { [cat]: a });
+      const n = r.applied ?? { approved: 0, denied: 0 };
+      toast(`${label}: ${LABEL[a]} · applied now${n.approved ? ` · ${n.approved} waiting approved` : ""}${n.denied ? ` · ${n.denied} waiting denied` : ""}`);
+      reload();
+    } catch (e) { setP(prev); toast((e as Error).message); } finally { setSaving(null); }
+  };
   const LABEL: Record<Action, string> = { allow: "Allow", ask: "Ask", block: "Block" };
 
   return <>
     <Top title="Governance" sub="Policies, sandbox, models, secrets and audit">
       <ApiLink path="/api/audit.csv">Export audit log</ApiLink>
-      <button className="btn pri" disabled={!dirty} onClick={save}>{dirty ? "Save policy" : "Saved"}</button>
     </Top>
     {g && p && <div className="page"><div className="grid2">
       <div className="col">
         <div className="card pad">
-          <div className="sec-t">Action policies <span className="chip">workspace default</span><span className="r">agents can only be stricter</span></div>
+          <div className="sec-t">Action policies <span className="chip">workspace default</span><span className="r">applies instantly · agents can only be stricter</span></div>
           {g.categories.map((c) => <div key={c.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
             <div style={{ flex: 1 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>{c.label}</b><div className="hint">{c.hint}</div></div>
-            <div className="seg">{(["allow", "ask", "block"] as Action[]).map((a) => <button key={a} className={`${p[c.id] === a ? `on ${a}` : ""}`} onClick={() => setP({ ...p, [c.id]: a })}>{LABEL[a]}</button>)}</div>
+            <div className="seg">{(["allow", "ask", "block"] as Action[]).map((a) => <button key={a} className={`${p[c.id] === a ? `on ${a}` : ""}`} disabled={saving === c.id} onClick={() => choose(c.id, c.label, a)}>{LABEL[a]}</button>)}</div>
           </div>)}
           <div className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
             <div style={{ flex: 1 }}><b style={{ fontSize: "calc(13px * var(--fs, 1))" }}>Destructive commands</b><div className="hint">{g.sandbox.alwaysBlocked.join(" · ")}</div></div>

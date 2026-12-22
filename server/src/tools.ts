@@ -178,6 +178,17 @@ async function blockOn<T>(job: Job, wait: Promise<T>, note: string): Promise<T> 
 /** "Approve for this task" remembers the exact command for the rest of that task. */
 const taskApprovals = new Set<string>();
 
+/** "Keep approving": a squad where you approved everything waiting runs further low/medium-risk commands without asking.
+ *  High-risk ones still ask, blocked ones stay blocked. Lasts until you turn it off or the engine restarts. */
+const autoSquads = new Set<string>();
+export function setAutoApprove(squadId: string, on: boolean) {
+  if (on === autoSquads.has(squadId)) return;
+  if (on) autoSquads.add(squadId); else autoSquads.delete(squadId);
+  emit(squadId, "approvals.auto", "you", { on });
+}
+export const autoApproves = (squadId: string) => autoSquads.has(squadId);
+const autoOk = (squadId: string, risk: string) => autoSquads.has(squadId) && risk !== "high";
+
 /** Hook: policy → (ask the human) → cache → sandbox → post a summary. */
 async function runViaHook(job: Job, cmd: string, reason: string, fresh: boolean): Promise<ToolOutcome> {
   const { squadId, agentId } = job;
@@ -189,7 +200,7 @@ async function runViaHook(job: Job, cmd: string, reason: string, fresh: boolean)
     return { content: `Blocked by policy: ${pol.reason}. Find another way.`, isError: true };
   }
   const approvalKey = `${job.taskId}|${cmd}`;
-  if (pol.action === "ask" && !taskApprovals.has(approvalKey)) {
+  if (pol.action === "ask" && !taskApprovals.has(approvalKey) && !autoOk(squadId, pol.risk)) {
     const { wait } = createItem(squadId, "approval", agentId, `Run \`${cmd}\``,
       { command: cmd, reason, policyReason: pol.reason, category: pol.category, taskId: job.taskId }, pol.risk);
     const r = await blockOn(job, wait, "waiting for approval");
@@ -218,7 +229,7 @@ async function runOnMachine(job: Job, machineId: string, cmd: string, reason: st
     return { content: `Blocked by policy: ${pol.reason}. Find another way.`, isError: true };
   }
   const approvalKey = `${job.taskId}|${m.id}|${cmd}`;
-  if (pol.action === "ask" && !taskApprovals.has(approvalKey)) {
+  if (pol.action === "ask" && !taskApprovals.has(approvalKey) && !autoOk(squadId, pol.risk === "low" ? "medium" : pol.risk)) {
     const { wait } = createItem(squadId, "approval", agentId, `Run \`${cmd}\` on ${m.label}`,
       { command: cmd, machine: m.id, machineLabel: m.label, target: `${m.user}@${m.host}`, reason, policyReason: pol.reason, category: pol.category, taskId: job.taskId }, pol.risk === "low" ? "medium" : pol.risk);
     const r = await blockOn(job, wait, "waiting for approval");

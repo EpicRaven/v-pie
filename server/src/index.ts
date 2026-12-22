@@ -18,7 +18,9 @@ import { config, VERSION } from "./config.js";
 import { listConnections, removeConnection, upsertConnection } from "./connections.js";
 import { forgetGrant } from "./oauth.js";
 import { db } from "./db.js";
-import { listInbox, resolveItem, type Resolution } from "./inbox.js";
+import { approveAll, listInbox, resolveItem, type Resolution } from "./inbox.js";
+import { autoApproves, setAutoApprove } from "./tools.js";
+import { reapplyPolicies } from "./reapply.js";
 import { wallet } from "./ledger.js";
 import { dropTask, onMentions, queueStats } from "./orchestrator.js";
 import { addKey, addModelManually, credentialSource, deleteKey, fetchModels, getProvider, hasAnthropic, listKeys, listModels, setProviderPrices, type AddProvider } from "./providers.js";
@@ -62,14 +64,24 @@ app.post<{ Body: { squadId: string; text: string } }>("/api/posts", async (req, 
   const { squadId, text } = req.body ?? ({} as any);
   if (!squadId || !text?.trim()) return reply.code(400).send({ error: "squadId and text are required" });
   const mentions = parseMentions(text);
-  // Tagging an agent in a stopped squad wakes it again.
-  if (mentions.some((m) => m !== "you") && (db.prepare("SELECT status FROM squads WHERE id = ?").get(squadId) as any)?.status === "stopped") {
+  // A message with no @tag goes to Atlas, so you always get an answer, even after the squad finished or was stopped.
+  // @all (or @everyone, @squad) reaches every agent working in this squad, Atlas included.
+  const ALL = ["all", "everyone", "squad"];
+  const members = () => {
+    const ids = (db.prepare("SELECT DISTINCT agent FROM tasks WHERE squad_id = ? AND agent IS NOT NULL").all(squadId) as { agent: string }[]).map((r) => r.agent);
+    const llm = [...new Set(["atlas", ...ids])].filter((id) => getAgent(id)?.kind === "llm");
+    return llm.length > 1 ? llm : listAgents().filter((a) => a.kind === "llm" && a.builtin).map((a) => a.id);
+  };
+  const named = mentions.some((m) => ALL.includes(m)) ? [...new Set([...mentions.filter((m) => !ALL.includes(m)), ...members()])] : mentions;
+  const to = named.some((m) => m !== "you") ? named : ["atlas"];
+  // Messaging a stopped squad wakes it again.
+  if ((db.prepare("SELECT status FROM squads WHERE id = ?").get(squadId) as any)?.status === "stopped") {
     db.prepare("UPDATE squads SET status = 'running' WHERE id = ?").run(squadId); emit(squadId, "squad.restarted", "you", { by: "mention" });
   }
   const ev = emit(squadId, "post", "you", { text, mentions });
   // Tagged agents with a persona that uses emojis acknowledge right away (no model call).
-  for (const m of mentions) { const p = getPersona(m); if (p && p.emoji !== "off" && ev?.id) emit(squadId, "reaction", m, { to: ev.id, emoji: p.signature || "👀" }); }
-  onMentions(squadId, "you", text, mentions, null);
+  for (const m of to) { const p = getPersona(m); if (p && p.emoji !== "off" && ev?.id) emit(squadId, "reaction", m, { to: ev.id, emoji: p.signature || "👀" }); }
+  onMentions(squadId, "you", text, to, null);
   return { ok: true };
 });
 
@@ -78,6 +90,17 @@ app.post<{ Params: { id: string }; Body: Resolution }>("/api/inbox/:id/resolve",
   const item = resolveItem(req.params.id, req.body);
   return item ?? reply.code(404).send({ error: "not found or already resolved" });
 });
+
+app.post<{ Body: { squadId?: string; keepApproving?: boolean } }>("/api/inbox/approve-all", async (req) => {
+  const b = req.body ?? {};
+  const done = approveAll(b.squadId);
+  const squads = b.squadId ? [b.squadId] : [...new Set(done.map((i) => i.squadId))];
+  if (b.keepApproving) for (const s of squads) setAutoApprove(s, true);
+  audit("inbox.approve_all", "you", { squadId: b.squadId ?? null, count: done.length, keepApproving: !!b.keepApproving });
+  return { approved: done.length, keepApproving: !!b.keepApproving };
+});
+app.get<{ Params: { id: string } }>("/api/squads/:id/auto-approve", async (req) => ({ on: autoApproves(req.params.id) }));
+app.post<{ Params: { id: string }; Body: { on: boolean } }>("/api/squads/:id/auto-approve", async (req) => { setAutoApprove(req.params.id, !!req.body?.on); return { on: autoApproves(req.params.id) }; });
 
 app.get("/api/agents", async () => listAgents());
 app.post<{ Body: Partial<AgentDef> & { name: string; role: string; prompt: string } }>("/api/agents", async (req, reply) => {
@@ -104,6 +127,7 @@ app.patch<{ Params: { id: string }; Body: Partial<AgentDef> }>("/api/agents/:id"
   if (a.kind === "system") for (const k of ["model", "effort", "prompt", "tools"]) delete (patch as any)[k];
   const next = saveAgent({ ...a, ...patch });
   audit("agent.saved", "you", { agent: next.id, version: next.version, fields: Object.keys(patch) });
+  if ("autonomy" in patch) reapplyPolicies(next.id); // a looser or stricter agent applies to what it's waiting on now
   return next;
 });
 

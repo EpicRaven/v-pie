@@ -7,6 +7,7 @@ import { ago, Avatar, Empty, Top, useNames, since } from "@/components/ui";
 import { post, type InboxItem } from "@/lib/api";
 import { diff } from "@/lib/diff";
 import { useApi } from "@/lib/live";
+import { ApproveAll } from "@/components/ApproveAll";
 import { useStore } from "@/lib/store";
 
 const KIND: Record<string, string> = { approval: "Approval", question: "Decision", connection: "Connection", budget: "Budget", mention: "Mention", skill: "Skill suggestion" };
@@ -43,6 +44,7 @@ export default function InboxPage() {
       <span className="hint">Approve <span className="kbd">A</span> · Deny <span className="kbd">D</span> · Next <span className="kbd">J</span></span>
       <Link className="btn" href="/governance/">Approval rules</Link>
     </Top>
+    <div style={{ padding: "12px 26px 0" }}><ApproveAll count={(data ?? []).filter((i) => i.kind === "approval" && i.status === "pending").length} high={(data ?? []).filter((i) => i.kind === "approval" && i.status === "pending" && i.risk === "high").length} /></div>
     <div className="md">
       <div className="list">
         <div className="tabs"><button className={tab === "pending" ? "on" : ""} onClick={() => setTab("pending")}>Needs you · {pending}</button>

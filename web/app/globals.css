@@ -1229,3 +1229,70 @@ kbd { font-family: var(--mono); font-size: calc(11px * var(--fs, 1)); padding: 0
 
 html[data-mode="dark"] .ch-row.mine .bubble.file { background: var(--card) }
 html[data-mode="dark"] .ch-day span, html[data-mode="dark"] .ch-quick { box-shadow: 0 6px 16px -8px rgba(0,0,0,.6) }
+
+/* ---------- Markdown in messages ---------- */
+.md { display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+.md p { margin: 0 }
+.md ul, .md ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px }
+.md li::marker { color: var(--ink3) }
+.md strong { font-weight: 650 }
+.md .md-h { font-weight: 700; margin-top: 2px }
+.md code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .86em; padding: 1px 5px; border-radius: 5px; background: var(--line2); border: 0; word-break: break-word }
+.md .md-pre { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--line2); overflow-x: auto; font-size: calc(12px * var(--fs, 1)) }
+.md .md-pre code { background: none; padding: 0 }
+.md blockquote { margin: 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--ink2) }
+.md a { color: var(--acc); text-decoration: underline; text-underline-offset: 2px }
+.fold { position: relative; overflow: hidden }
+.fold.folded::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 46px; background: linear-gradient(transparent, var(--card)); pointer-events: none }
+.fold-btn { margin-top: 4px; font-size: calc(12px * var(--fs, 1)); font-weight: 650; color: var(--acc) }
+.fold-btn:hover { text-decoration: underline }
+
+/* ---------- Folded approvals ---------- */
+.ch-ran, .ran-feed { display: flex; flex-direction: column; align-items: center; margin: 6px 0; max-width: 100% }
+.ran-feed { align-items: stretch; margin: 0 }
+.ran-line { display: inline-flex; align-items: center; gap: 6px; max-width: min(640px, 100%); padding: 4px 6px 4px 12px; border-radius: 999px; background: var(--line2);
+  color: var(--ink2); font-size: calc(12px * var(--fs, 1)); transition: background .15s }
+.ran-feed .ran-line { align-self: flex-start }
+.ran-line:hover { background: var(--line) }
+.ran-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ran-lbl code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .92em; color: var(--ink) }
+.ran-who { color: var(--ink3) }
+.ran-chev { display: grid; place-items: center; transition: transform .2s; color: var(--ink3) }
+.open > .ran-line .ran-chev { transform: rotate(180deg) }
+.ran-list { margin-top: 6px; width: min(640px, 100%); border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 4px; max-height: 260px; overflow-y: auto;
+  animation: menuUp .18s ease both }
+.ran-item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; font-size: calc(12px * var(--fs, 1)) }
+.ran-item:hover { background: var(--line2) }
+.ran-ag { flex: none; font-weight: 650; min-width: 62px }
+.ran-item code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "JetBrains Mono", ui-monospace, monospace; color: var(--ink2) }
+.ran-st { flex: none; color: var(--green) } .ran-item.denied .ran-st { color: var(--red) }
+.ch-ran.fresh { animation: sysIn .35s ease both }
+
+/* ---------- Approval bubble ---------- */
+.bubble.appr { display: flex; flex-direction: column; gap: 7px; padding: 8px 10px; min-width: 260px; max-width: 560px; border-color: color-mix(in srgb, var(--coral, #EA580C) 45%, var(--line));
+  animation: askGlow 2.2s ease-in-out infinite }
+.bubble.appr.high { border-color: var(--red) }
+.appr-cmd { display: block; text-align: left; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(12px * var(--fs, 1)); color: var(--ink);
+  background: var(--line2); border-radius: 7px; padding: 6px 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% }
+.appr-cmd.wide { white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow-y: auto }
+.appr-cmd .k { color: var(--ink3); margin-right: 6px }
+.appr-why { font-size: calc(12px * var(--fs, 1)); color: var(--ink2) }
+.appr-acts { display: flex; gap: 6px; flex-wrap: wrap }
+.btn.xs { height: 26px; padding: 0 9px; font-size: calc(12px * var(--fs, 1)); gap: 4px; border-radius: 7px }
+
+/* ---------- Approve all ---------- */
+.apall { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
+  font-size: calc(13px * var(--fs, 1)); animation: rise .3s ease both }
+.apall.has { border-color: color-mix(in srgb, var(--coral, #EA580C) 45%, var(--line)); background: color-mix(in srgb, var(--coral, #EA580C) 6%, var(--card)) }
+.apall.compact { margin: 0 22px 8px; flex: none }
+.apall-ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--coral, #EA580C); color: #fff; flex: none; animation: pulse 1.8s ease-in-out infinite }
+.apall-txt { flex: 1 1 200px; min-width: 0; color: var(--ink2) } .apall-txt b { color: var(--ink) }
+.apall-hi { color: var(--red); font-weight: 600 }
+.apall-keep { display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); font-size: calc(12px * var(--fs, 1)); cursor: pointer; user-select: none }
+.apall-keep input { accent-color: var(--acc) }
+.ch-allic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--acc-s); color: var(--acc) }
+@media (prefers-reduced-motion: reduce) { .bubble.appr, .apall, .apall-ic, .ran-list, .ch-ran.fresh { animation: none !important } }
+
+.apall.auto-only { padding: 3px 4px 3px 12px; border-radius: 999px; font-size: calc(12px * var(--fs, 1)); background: transparent; border-style: dashed }
+.apall.auto-only .btn { height: 24px; padding: 0 9px }
+.apall-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-right: 7px; vertical-align: 1px; animation: pulse 1.8s ease-in-out infinite }

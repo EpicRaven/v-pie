@@ -2,7 +2,10 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLanes } from "@/components/Graph";
+import { ApproveAll } from "@/components/ApproveAll";
 import { InboxActions } from "@/components/InboxActions";
+import { Fold, Md } from "@/components/Md";
+import { useTypeAnywhere } from "@/lib/drafts";
 import { StopButton } from "@/components/StopButton";
 import { ago, Avatar, clock, colorOf, Icon, Rich, Top, useNames } from "@/components/ui";
 import { post, previewUrl, type InboxItem, type Task, type VEvent } from "@/lib/api";
@@ -21,6 +24,7 @@ type Msg =
   | { kind: "msg"; key: string; e: VEvent; first: boolean; last: boolean; rx: Rx; task?: Task }
   | { kind: "file"; key: string; e: VEvent; first: boolean; last: boolean }
   | { kind: "ask"; key: string; e: VEvent; item: InboxItem }
+  | { kind: "ran"; key: string; e: VEvent; items: InboxItem[] }
   | { kind: "sys"; key: string; e: VEvent; text: ReactNode; tone?: "good" | "bad" | "stop" };
 
 const dayLabel = (ts: number) => {
@@ -54,7 +58,15 @@ function buildChat(events: VEvent[], tasks: Task[], name: (id: string) => string
     const d = e.data;
     if (e.type === "post" || e.type === "agent.note") bubble(e, "msg");
     else if (e.type === "resource.shared" || e.type === "file.uploaded") bubble(e, "file");
-    else if (e.type === "inbox.created" && d.item.kind !== "mention") { push({ kind: "ask", key: `a${e.id}`, e, item: inbox.get(d.item.id) ?? d.item }, e.ts); prevActor = ""; }
+    else if (e.type === "inbox.created" && d.item.kind !== "mention") {
+      const item = inbox.get(d.item.id) ?? d.item;
+      // Commands you already decided fold into one quiet line ("12 commands approved").
+      if (item.kind === "approval" && item.status !== "pending") {
+        const prev = out[out.length - 1];
+        if (prev?.kind === "ran") prev.items.push(item); else push({ kind: "ran", key: `ran${e.id}`, e, items: [item] }, e.ts);
+      } else push({ kind: "ask", key: `a${e.id}`, e, item }, e.ts);
+      prevActor = "";
+    }
     else if (e.type === "plan.created") sys(e, <><b>Atlas</b> split the work into {d.taskIds?.length ?? 0} task{d.taskIds?.length === 1 ? "" : "s"}</>);
     else if (e.type === "task.updated" && d.task?.parentId && (d.task.status === "done" || d.task.status === "failed"))
       sys(e, <><b>{name(d.task.agent)}</b> {d.task.status === "done" ? "finished" : d.task.status === "failed" && d.note === "stopped" ? "stopped" : "couldn't finish"} “{d.task.title}”</>, d.task.status === "done" ? "good" : d.note === "stopped" ? "stop" : "bad");
@@ -79,6 +91,7 @@ export default function ChatPage() {
   const [find, setFind] = useState("");
   const list = squads.filter((s) => !find || s.title.toLowerCase().includes(find.toLowerCase()));
   const lastMine = [...events].reverse().find((e) => e.type === "post");
+  const pending = msgs.flatMap((m) => (m.kind === "ask" && m.item.kind === "approval" && m.item.status === "pending" ? [m.item] : []));
 
   return <>
     <Top title="Squad Chat" sub="Talk to your squad like a group chat">
@@ -114,6 +127,7 @@ export default function ChatPage() {
             <div className="ch-acts"><StopButton squad={squad} compact /><Link className="btn sm ghost" href="/build/"><Icon name="build" size={14} /> Live Build</Link></div>
           </header>
           <Thread msgs={msgs} typing={typing} squadId={squadId} />
+          <ApproveAll squadId={squadId} count={pending.length} high={pending.filter((i) => i.risk === "high").length} compact />
           <ChatComposer squadId={squadId} members={members} stopped={squad.status === "stopped"} done={squad.status === "done"} />
         </> : squadId ? <div className="ch-empty"><span className="ch-dots"><i /><i /><i /></span></div>
         : <NewChat />}
@@ -152,6 +166,8 @@ function Thread({ msgs, typing, squadId }: { msgs: Msg[]; typing: string[]; squa
   const fresh = (k: string) => !!known.current && !known.current.has(k);
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return;
+    const last = msgs[msgs.length - 1];
+    if (last && last.kind === "msg" && last.e.actor === "you") { atBottom.current = true; setUnseen(0); } // what you send always shows
     if (atBottom.current) el.scrollTo({ top: el.scrollHeight, behavior: known.current && msgs.length > known.current.size ? "smooth" : "auto" });
     else setUnseen((n) => n + 1);
   }, [msgs.length, typing.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -177,6 +193,12 @@ function Row({ m, fresh }: { m: Msg; fresh: boolean }) {
   const { openAgent } = useStore();
   if (m.kind === "day") return <div className="ch-day"><span>{m.label}</span></div>;
   if (m.kind === "sys") return <div className={`ch-sys ${m.tone ?? ""} ${fresh ? "fresh" : ""}`}><span>{m.text}</span><time>{clock(m.e.ts)}</time></div>;
+  if (m.kind === "ran") return <RanGroup items={m.items} fresh={fresh} />;
+  if (m.kind === "ask" && m.item.kind === "approval") return <div className={`ch-row them first last ${fresh ? "fresh" : ""}`}>
+    <span className="ch-avcol"><Avatar id={m.item.agent} size="sm" /></span>
+    <div className="ch-col"><div className="ch-name" style={{ color: colorOf(m.item.agent) }}>{name(m.item.agent)} · wants to run</div>
+      <ApprovalBubble item={m.item} /></div>
+  </div>;
   if (m.kind === "ask") return <div className={`ch-row them ${fresh ? "fresh" : ""}`}>
     <span className="ch-avcol"><Avatar id={m.item.agent} size="sm" /></span>
     <div className="ch-col"><div className="ch-name" style={{ color: colorOf(m.item.agent) }}>{name(m.item.agent)} · needs you</div>
@@ -196,10 +218,47 @@ function Row({ m, fresh }: { m: Msg; fresh: boolean }) {
       </a><time className="ch-time">{clock(e.ts)}</time></div></div>;
   }
   return <div className={cls}>{av}<div className="ch-col">{head}
-    <div className="bubble"><Rich text={e.data.text ?? ""} /></div>
+    <div className="bubble">{mine ? <Rich text={e.data.text ?? ""} /> : <Fold><Md text={e.data.text ?? ""} /></Fold>}</div>
     <Reacts e={e} rx={m.rx} mine={mine} />
     {m.last && <time className="ch-time">{clock(e.ts)}</time>}
   </div></div>;
+}
+
+const cmdOf = (i: InboxItem) => String(i.detail?.command ?? i.detail?.path ?? i.title.replace(/^Run `|`$/g, ""));
+
+function RanGroup({ items, fresh }: { items: InboxItem[]; fresh: boolean }) {
+  const name = useNames();
+  const [open, setOpen] = useState(false);
+  const denied = items.filter((i) => i.status === "denied").length;
+  const who = [...new Set(items.map((i) => name(i.agent)))];
+  const label = items.length === 1
+    ? <>{items[0].status === "approved" ? "✓ Approved" : items[0].status === "denied" ? "✕ Denied" : "Dismissed"} <b>{who[0]}</b>: <code>{cmdOf(items[0])}</code></>
+    : <>✓ {items.length - denied} command{items.length - denied === 1 ? "" : "s"} approved{denied ? ` · ${denied} denied` : ""} <span className="ran-who">· {who.join(", ")}</span></>;
+  return <div className={`ch-ran ${fresh ? "fresh" : ""} ${open ? "open" : ""}`}>
+    <button className="ran-line" onClick={() => setOpen(!open)} aria-expanded={open} title={open ? "Hide commands" : "Show commands"}>
+      <span className="ran-lbl">{label}</span><span className="ran-chev"><Icon name="chevron" size={13} /></span></button>
+    {open && <div className="ran-list">{items.map((i) => <div key={i.id} className={`ran-item ${i.status}`}>
+      <span className="ran-ag" style={{ color: colorOf(i.agent) }}>{name(i.agent)}</span><code title={cmdOf(i)}>{cmdOf(i)}</code>
+      <span className="ran-st">{i.status === "approved" ? "✓" : i.status === "denied" ? "✕" : "–"}</span></div>)}</div>}
+  </div>;
+}
+
+function ApprovalBubble({ item }: { item: InboxItem }) {
+  const { toast } = useStore();
+  const [busy, setBusy] = useState(false);
+  const [wide, setWide] = useState(false);
+  const d = item.detail ?? {};
+  const go = (decision: string, data?: Record<string, string>) => { setBusy(true); post(`/api/inbox/${item.id}/resolve`, { decision, data }).catch((x) => { toast(x.message); setBusy(false); }); };
+  return <div className={`bubble appr ${item.risk === "high" ? "high" : ""}`}>
+    <button className={`appr-cmd ${wide ? "wide" : ""}`} onClick={() => setWide(!wide)} title={wide ? "Collapse" : "Show the whole command"}>
+      {d.machine && <span className="k">{String(d.target ?? d.machine)}</span>}<span className="k">$</span>{cmdOf(item)}</button>
+    {(d.reason || item.risk === "high") && <div className="appr-why">{item.risk === "high" && <span className="chip c-coral">high risk</span>} {d.reason ? String(d.reason) : ""}</div>}
+    <div className="appr-acts">
+      <button className="btn xs pri" disabled={busy} onClick={() => go("approved")}><Icon name="check" size={12} />Approve</button>
+      {d.taskId && d.command && <button className="btn xs" disabled={busy} onClick={() => go("approved", { scope: "task" })}>For this task</button>}
+      <button className="btn xs ghost" disabled={busy} onClick={() => go("denied")}>Deny</button>
+    </div>
+  </div>;
 }
 
 function Reacts({ e, rx, mine }: { e: VEvent; rx: Rx; mine: boolean }) {
@@ -225,6 +284,7 @@ function ChatComposer({ squadId, members, stopped, done }: { squadId: string | n
   const [flying, setFlying] = useState(false);
   const [drag, setDrag] = useState(false);
   const [pick, setPick] = useState(0);
+  useTypeAnywhere(box, squadId ?? "new");
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
     el.style.height = "auto"; const h = Math.max(24, el.scrollHeight), max = 220;
@@ -233,28 +293,31 @@ function ChatComposer({ squadId, members, stopped, done }: { squadId: string | n
   // @mentions: suggest agents for the word being typed.
   const at = /(^|\s)@(\w*)$/.exec(text);
   const pool = [...new Set([...members, ...Object.keys(agentMap)])].filter((id) => id !== "you");
-  const sugg = at ? pool.filter((id) => name(id).toLowerCase().startsWith(at[2].toLowerCase())).slice(0, 6) : [];
-  const insert = (id: string) => { setText(text.replace(/@(\w*)$/, `@${name(id)} `)); setPick(0); box.current?.focus(); };
+  const label = (id: string) => (id === "all" ? "all" : name(id));
+  const sugg = at ? (asTask ? pool : ["all", ...pool]).filter((id) => label(id).toLowerCase().startsWith(at[2].toLowerCase())).slice(0, 7) : [];
+  const insert = (id: string) => { setText(text.replace(/@(\w*)$/, `@${label(id)} `)); setPick(0); box.current?.focus(); };
   const send = async () => {
     if (!text.trim()) return;
     setFlying(true); setTimeout(() => setFlying(false), 650);
     await submit();
+    box.current?.focus();
   };
   return <div className={`ch-compose ${drag ? "drag" : ""}`}
     onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDrag(true); } }} onDragLeave={() => setDrag(false)}
     onDrop={(e) => { const fs = [...e.dataTransfer.files]; if (fs.length) { e.preventDefault(); upload(fs); } setDrag(false); }}>
     {sugg.length > 0 && <div className="ch-mention" role="listbox" aria-label="Mention an agent">{sugg.map((id, i) =>
       <button key={id} role="option" aria-selected={i === pick} className={i === pick ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); insert(id); }}>
-        <Avatar id={id} size="xs" /><b>{name(id)}</b><small>{agentMap[id]?.role ?? ""}</small></button>)}</div>}
+        {id === "all" ? <><span className="ch-allic"><Icon name="agents" size={13} /></span><b>all</b><small>Everyone in this squad</small></>
+          : <><Avatar id={id} size="xs" /><b>{name(id)}</b><small>{agentMap[id]?.role ?? ""}</small></>}</button>)}</div>}
     {staged.length > 0 && <div className="ch-att">{staged.map((f) => <span key={f.name} className="att-chip"><Icon name="file" size={12} />{f.name}
       <button aria-label={`Remove ${f.name}`} onClick={() => unstage(f)}>×</button></span>)}</div>}
     {err && <div className="err-box">{err}</div>}
-    {(stopped || done) && <div className="hint ch-note">{stopped ? "This squad is stopped. Tag an agent to wake it, or Restart." : "This squad finished. Tag an agent to pick it back up."}</div>}
+    {(stopped || done) && <div className="hint ch-note">{stopped ? "This squad is stopped. Any message wakes it: Atlas answers, or the agent you tag." : "This squad finished. Keep talking: Atlas answers, or the agent you tag."}</div>}
     <div className="ch-bar">
       <input ref={file} type="file" multiple hidden onChange={(e) => { const fs = [...(e.target.files ?? [])]; if (fs.length) upload(fs); e.target.value = ""; }} />
       <button className="ch-ic" onClick={() => file.current?.click()} aria-label={asTask ? "Attach files to this task" : "Share a file with the squad"} title="Attach"><Icon name="attach" size={18} /></button>
       <textarea ref={box} rows={1} data-no-draft value={text} onChange={(e) => { setText(e.target.value); setPick(0); }} aria-label="Message"
-        placeholder={asTask ? "Describe a task to start a new squad…" : "Message the squad… type @ to tag an agent"}
+        placeholder={asTask ? "Describe a task to start a new squad…" : "Message the squad… Atlas answers, @ tags an agent, @all tags everyone"}
         onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); upload(fs); } }}
         onKeyDown={(e) => {
           if (sugg.length) {

@@ -45,3 +45,11 @@ export function listInbox(status?: string): (InboxItem & { squadTitle: string | 
     : db.prepare(`${base} ORDER BY i.ts DESC LIMIT 200`).all();
   return (rows as any[]).map((r) => ({ ...row(r), squadTitle: r.squad_title }));
 }
+
+/** Approve every command or file write waiting on you (in one squad, or everywhere). Questions, budgets and connections still need you. */
+export function approveAll(squadId?: string): InboxItem[] {
+  const rows = (squadId
+    ? db.prepare("SELECT id FROM inbox WHERE status = 'pending' AND kind = 'approval' AND squad_id = ? ORDER BY ts").all(squadId)
+    : db.prepare("SELECT id FROM inbox WHERE status = 'pending' AND kind = 'approval' ORDER BY ts").all()) as { id: string }[];
+  return rows.map((r) => resolveItem(r.id, { decision: "approved", response: "approved with Approve all" })).filter((x): x is InboxItem => !!x);
+}

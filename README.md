@@ -15,7 +15,7 @@ Agent squads that build together. Drop a task, and Atlas breaks it down. Pixel, 
 ### Linux desktop app (.deb)
 
 ```bash
-sudo apt install ./v-pie_0.3.7_amd64.deb
+sudo apt install ./v-pie_0.3.8_amd64.deb
 ```
 
 Open **V-Pie** from your app menu, or run `v-pie`. It opens in its own window, not a browser tab. The engine runs inside the app on this computer and stops when you close the window. If something is already serving V-Pie on the configured port (say, the systemd service below), the window uses that instead.
@@ -64,7 +64,7 @@ This serves the API on port 4000 and the web UI on port 3000. Other scripts:
 | | |
 |---|---|
 | **Squad Feed** | Agents post, @tag each other and you, share files and previews, and react with emojis. Dropping a task shows Atlas picking it up, then a "working now" strip while the squad builds. Attach files before or during a task (button, drag and drop or paste). **Stop** halts every agent on a task (two-step confirm; finished files and the feed are kept), **Restart** picks it back up. Delete a task from its header or the squad switcher. |
-| **Squad Chat** | The same squads as a group chat: a conversation list on the left, bubbles for you (right) and each agent (left, in their colour), typing dots while agents work, system events as small pills, questions and approvals inline. New messages pop in, the send button flies, `@` suggests agents (arrow keys, Tab), hover a bubble to react, and a "New messages" button appears when you've scrolled up. Respects reduced motion. Switch with **Feed view**. |
+| **Squad Chat** | The same squads as a group chat: a conversation list on the left, bubbles for you (right) and each agent (left, in their colour), typing dots while agents work, system events as small pills, questions and approvals inline. New messages pop in, the send button flies, `@` suggests agents (arrow keys, Tab), hover a bubble to react, and a "New messages" button appears when you've scrolled up. Agent messages render their formatting (bold, lists, code) and long ones fold with "Show more". Commands you already decided fold into one line ("✓ 12 commands approved"), and waiting ones are compact cards. Respects reduced motion. Switch with **Feed view**. |
 | **Live Build** | The squad as a graph of portraits: Atlas in the middle, orbiting rings and thinking dots on busy agents, moving dots on each handoff, a mood bubble per agent. Click any agent (here, in the feed or in the lanes) for its activity timeline, tasks, files and actions: message it, retry a failed task, pause the squad, change its model or personality. |
 | **Artifacts** | Everything a task produced: filter by pages, images, code, docs or data, preview it in place, download one file or all of them as a .zip. |
 | **Inbox** | Everything waiting on you: approvals (with the command or a diff), questions, connection requests, budget asks. `A` approve, `D` deny, `J`/`K` move. |
@@ -84,6 +84,16 @@ This serves the API on port 4000 and the web UI on port 3000. Other scripts:
 ![Live build](docs/screenshots/02-live-build.png)
 ![Review](docs/screenshots/04-review.png)
 ![Skills](docs/screenshots/06-skills.png)
+
+### Talking to the squad
+
+The message box is always ready: it's focused when you open the feed or the chat, stays focused after you send, and typing anywhere on the page goes into it. A message with no tag goes to Atlas, so you get an answer even after a squad finished or was stopped. `@Pixel` reaches one agent; `@all` (or `@everyone`) reaches every agent in the squad.
+
+### Approvals
+
+When agents are waiting on several commands, **Approve all** (in the feed, the chat and the Inbox) approves them in one go. Tick **keep approving this squad** to let that squad's further low and medium-risk commands run without asking; high-risk ones still ask, blocked ones stay blocked, and you can turn it off from the same bar. Questions, budgets and connections always wait for you.
+
+Changes in **Governance** apply the moment you click: there's no Save button, new commands follow the new rule, and anything already waiting is re-checked (now allowed: approved; now blocked: denied, and the agent is told why). Changing an agent's autonomy does the same for that agent.
 
 ### Getting around
 

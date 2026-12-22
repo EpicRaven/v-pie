@@ -1,6 +1,6 @@
 "use client";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type RefObject } from "react";
 
 /** Unsent text, kept per field while you move between sections (and across a reload, for this window).
  *  Never keys, tokens or passwords. */
@@ -104,4 +104,21 @@ export function useFieldDrafts() {
     const iv = setInterval(sync, 1000);
     return () => { cancelAnimationFrame(t0); mo.disconnect(); document.removeEventListener("input", onInput, true); document.removeEventListener("pointerdown", sync, true); clearInterval(iv); sync(); };
   }, [path]);
+}
+
+/** Keeps a message box ready: focused when the view opens, and any key you type while nothing else has focus goes into it. */
+export function useTypeAnywhere(ref: RefObject<HTMLTextAreaElement | null>, key: string) {
+  useEffect(() => { const t = setTimeout(() => ref.current?.focus({ preventScroll: true }), 60); return () => clearTimeout(t); }, [ref, key]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = ref.current; if (!el || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const a = document.activeElement as HTMLElement | null;
+      if (a && a !== document.body && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+      if (document.querySelector(".modal, [role=dialog]")) return;
+      if (e.key.length !== 1 && e.key !== "Backspace") return; // printable keys only; shortcuts like j/k on Inbox use their own pages
+      el.focus({ preventScroll: true }); // the key then lands in the box
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ref]);
 }

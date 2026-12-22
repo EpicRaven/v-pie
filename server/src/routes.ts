@@ -25,6 +25,7 @@ import { recheckSuggestions } from "./scout.js";
 import { COST_MODES, costMode, limits, setCostMode, type CostMode } from "./cost.js";
 import { recallIndex } from "./recall.js";
 import { endHold, holdInfo, setPauseAtPct } from "./hold.js";
+import { reapplyPolicies } from "./reapply.js";
 import { audit, budgets, policies, POLICY_CATEGORIES, setBudgets, setPolicies, SYSTEM } from "./settings.js";
 import { netFetch } from "./net.js";
 
@@ -351,7 +352,10 @@ export function registerRoutes(app: FastifyInstance) {
       alwaysBlocked: ["rm -rf / or ~", "git push --force", "mkfs / dd / shutdown", "fork bombs"] },
     keys: listKeys(), mode: credentialSource(), models: listModels().length,
   }));
-  app.post<{ Body: Record<string, string> }>("/api/governance/policies", async (req) => setPolicies(req.body as any));
+  app.post<{ Body: Record<string, string> }>("/api/governance/policies", async (req) => {
+    const policies = setPolicies(req.body as any);
+    return { ...policies, applied: reapplyPolicies() };
+  });
   app.post<{ Body: { daily?: number; task?: number } }>("/api/governance/budgets", async (req) => setBudgets(req.body ?? {}));
   // Credit hold: pauses every squad near the daily cap or when Anthropic is out of credit / rate limited.
   app.get("/api/hold", async () => holdInfo());
