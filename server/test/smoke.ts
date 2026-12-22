@@ -493,6 +493,29 @@ console.log("appearance, personas, reactions, artifacts, this computer");
   ok((await api("POST", `/api/squads/${st}/restart`)).status === 200 && (await api("POST", `/api/squads/${st}/restart`)).status === 409, "restart only applies to a stopped squad");
   await api("POST", `/api/squads/${st}/stop`);
 
+  // Pause or stop one agent while the rest of the squad goes on.
+  {
+    const { body: { squadId: sp } } = await api("POST", "/api/tasks", { text: "Build a big site with many pages" });
+    let open: any;
+    for (let i = 0; i < 40 && !open; i++) { await new Promise((r) => setTimeout(r, 100)); open = db.prepare("SELECT agent FROM tasks WHERE squad_id = ? AND parent_id IS NOT NULL AND status IN ('queued','in_progress') AND agent != 'sentinel'").get(sp); }
+    const who = open?.agent ?? "atlas";
+    const pz = await api("POST", `/api/squads/${sp}/agents/${who}/pause`, { paused: true });
+    const act = (await api("GET", `/api/squads/${sp}/activity`)).body;
+    ok(pz.body.changed && act.paused.includes(who), "one agent can be paused on its own");
+    ok(!!db.prepare("SELECT 1 FROM events WHERE squad_id = ? AND type = 'agent.paused' AND actor = ?").get(sp, who), "pausing an agent shows in the feed");
+    const rz = await api("POST", `/api/squads/${sp}/agents/${who}/pause`, { paused: false });
+    ok(rz.body.changed && !(await api("GET", `/api/squads/${sp}/activity`)).body.paused.includes(who), "a paused agent can be resumed");
+    const sa = await api("POST", `/api/squads/${sp}/agents/${who}/stop`);
+    await new Promise((r) => setTimeout(r, 300));
+    const left = (db.prepare("SELECT COUNT(*) n FROM tasks WHERE squad_id = ? AND agent = ? AND parent_id IS NOT NULL AND status IN ('queued','in_progress','blocked')").get(sp, who) as any).n;
+    const sqs = (db.prepare("SELECT status FROM squads WHERE id = ?").get(sp) as any).status;
+    ok(sa.status === 200 && left === 0 && sqs !== "stopped", "stopping one agent ends its task and leaves the squad running");
+    await api("POST", `/api/squads/${sp}/stop`);
+    db.prepare("UPDATE squads SET status = 'done' WHERE id = ?").run(sp);
+    const sd = await api("POST", `/api/squads/${sp}/stop`);
+    ok(sd.status === 200 && (db.prepare("SELECT status FROM squads WHERE id = ?").get(sp) as any).status === "done", "Stop on a finished squad stops its replies and keeps it done");
+  }
+
   // Approve all, keep approving, and policy changes that apply at once.
   {
     const { createItem } = await import("../src/inbox.js");

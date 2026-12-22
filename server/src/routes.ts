@@ -16,7 +16,8 @@ import { db, json } from "./db.js";
 import { deleteCase, evalSummary, runEvals, saveCase } from "./evals.js";
 import { addComment, changedFiles, fileDiff, listComments, listWorkspace, resolveComment, reviewChecks } from "./files.js";
 import { addMemory, deleteMemory, listMemory, memoryScopes, updateMemory } from "./memory.js";
-import { deleteSquad, restartSquad, retryTask, stopSquad, onMentions, setPaused } from "./orchestrator.js";
+import { deleteSquad, restartSquad, retryTask, stopAgent, stopSquad, onMentions, setPaused } from "./orchestrator.js";
+import { busyIn, pausedIn, setAgentPaused } from "./loop.js";
 import { appearance, deleteCustomTheme, reactionOk, resetAvatar, resetPersona, saveAvatar, saveCustomTheme, savePersona, saveProfile, saveTheme } from "./appearance.js";
 import { credentialSource, listKeys, listModels } from "./providers.js";
 import { safePath } from "./sandbox.js";
@@ -168,6 +169,11 @@ export function registerRoutes(app: FastifyInstance) {
     return t ? { ok: true, task: t } : reply.code(409).send({ error: "only a failed or blocked subtask can be retried" });
   });
   app.post<{ Params: { id: string }; Body: { paused: boolean } }>("/api/squads/:id/pause", async (req) => { setPaused(req.params.id, !!req.body?.paused); return { ok: true }; });
+  // One agent: pause / resume it, or stop its task while the rest of the squad goes on.
+  app.post<{ Params: { id: string; agent: string }; Body: { paused: boolean } }>("/api/squads/:id/agents/:agent/pause", async (req) =>
+    ({ ok: true, changed: setAgentPaused(req.params.id, req.params.agent, !!req.body?.paused) }));
+  app.post<{ Params: { id: string; agent: string } }>("/api/squads/:id/agents/:agent/stop", async (req) => stopAgent(req.params.id, req.params.agent));
+  app.get<{ Params: { id: string } }>("/api/squads/:id/activity", async (req) => ({ busy: busyIn(req.params.id), paused: pausedIn(req.params.id) }));
   app.get<{ Params: { id: string } }>("/api/squads/:id/trace", async (req) => trace(req.params.id));
   app.get<{ Params: { id: string } }>("/api/squads/:id/export", async (req, reply) => {
     reply.header("content-disposition", `attachment; filename="vpie-trace-${req.params.id}.json"`);

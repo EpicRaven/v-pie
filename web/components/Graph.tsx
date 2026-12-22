@@ -6,7 +6,7 @@ import { Portrait } from "@/lib/pfp";
 import { useStore } from "@/lib/store";
 import { colorOf, useNames, useTraits } from "./ui";
 
-export type AgentState = "working" | "waiting" | "done" | "idle" | "failed" | "stopped";
+export type AgentState = "working" | "waiting" | "done" | "idle" | "failed" | "stopped" | "paused";
 export interface Lane { id: string; state: AgentState; progress: number; tasks: Task[]; activity: string; lastTs: number }
 
 const SYSTEM = ["hook", "plug", "ledger", "scout", "recall"];
@@ -43,8 +43,15 @@ export function useLanes(tasks: Task[], events: VEvent[], now = Date.now()): Lan
       }
     };
     // Stopped by you (and not restarted since): anything unfinished shows as stopped.
-    let stopped = false;
-    for (const e of events) { if (e.type === "squad.stopped") stopped = true; if (e.type === "squad.restarted") stopped = false; }
+    let stopped = false, squadPaused = false;
+    const agentPaused = new Set<string>(), agentStopped = new Set<string>();
+    for (const e of events) {
+      if (e.type === "squad.stopped") stopped = true; if (e.type === "squad.restarted") stopped = false;
+      if (e.type === "squad.paused") squadPaused = true; if (e.type === "squad.resumed") squadPaused = false;
+      if (e.type === "agent.paused") agentPaused.add(e.actor); if (e.type === "agent.resumed") agentPaused.delete(e.actor);
+      if (e.type === "agent.stopped" && e.data?.reason === "stopped by you") { agentStopped.add(e.actor); agentPaused.delete(e.actor); }
+      if (e.type === "agent.started") agentStopped.delete(e.actor);
+    }
     return [...ids].map((id): Lane => {
       const mine = id === "atlas" ? (root ? [root] : []) : subs.filter((t) => t.agent === id);
       const busy = (running.get(id) ?? 0) > 0;
@@ -56,11 +63,13 @@ export function useLanes(tasks: Task[], events: VEvent[], now = Date.now()): Lan
       else if (busy || mine.some((t) => t.status === "in_progress")) state = "working";
       else if (mine.length && mine.every((t) => t.status === "done")) state = "done";
       else if (mine.some((t) => t.status === "failed")) state = "failed";
+      if (agentStopped.has(id) && !busy && state !== "done") state = "stopped";
+      if ((agentPaused.has(id) || squadPaused) && (state === "working" || state === "waiting" || busy)) state = "paused";
       if (stopped && state !== "done" && state !== "idle") state = "stopped";
       if (stopped && id === "atlas") state = "stopped";
       const progress = id === "atlas" ? (root?.progress ?? 0) : mine.length ? mine.reduce((s, t) => s + t.progress, 0) / mine.length : state === "done" ? 100 : 0;
       const l = last.get(id);
-      const activity = state === "stopped" ? "stopped by you" : state === "waiting" ? (id === "plug" ? "waiting on you · connection" : "waiting on you") : describe(l) || (mine[0]?.title ?? (SYSTEM.includes(id) ? "standing by" : ""));
+      const activity = state === "stopped" ? "stopped by you" : state === "paused" ? "paused · finishes this step, then waits" : state === "waiting" ? (id === "plug" ? "waiting on you · connection" : "waiting on you") : describe(l) || (mine[0]?.title ?? (SYSTEM.includes(id) ? "standing by" : ""));
       return { id, state, progress, tasks: mine, activity, lastTs: l?.ts ?? 0 };
     }).sort((a, b) => (a.id === "atlas" ? -1 : b.id === "atlas" ? 1 : (SYSTEM.includes(a.id) ? 1 : 0) - (SYSTEM.includes(b.id) ? 1 : 0)));
   }, [tasks, events, now]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -79,7 +88,7 @@ export function useHandoffs(events: VEvent[], windowMs = 90_000) {
   }, [events, windowMs]);
 }
 
-const STROKE: Record<AgentState, string> = { working: "#4F46E5", waiting: "#C2410C", done: "#16A34A", idle: "#A1A1AA", failed: "#DC2626", stopped: "#71717A" };
+const STROKE: Record<AgentState, string> = { working: "#4F46E5", waiting: "#C2410C", done: "#16A34A", idle: "#A1A1AA", failed: "#DC2626", stopped: "#71717A", paused: "#B45309" };
 
 export interface Pos { x: number; y: number }
 export function layout(lanes: Lane[], kind: "ring" | "tree", W: number, H: number): Record<string, Pos> {
@@ -160,6 +169,7 @@ export function Graph({ lanes, handoffs = [], kind = "ring", width = 420, height
         {l.state === "done" && !atlas && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7} fill="#16A34A" /><path d="M-3 0 -1 2 3 -2" stroke="#fff" strokeWidth={1.8} fill="none" className="tick" /></g></g>}
         {l.state === "failed" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop shake"><circle r={7.5} fill="#DC2626" /><text y={3.6} textAnchor="middle" fontSize={11} fontWeight={800} fill="#fff">!</text></g></g>}
         {l.state === "stopped" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7.5} fill="#52525B" /><rect x={-2.6} y={-2.6} width={5.2} height={5.2} rx={1} fill="#fff" /></g></g>}
+        {l.state === "paused" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7.5} fill="#B45309" /><rect x={-3} y={-3} width={2.2} height={6} rx={.6} fill="#fff" /><rect x={.8} y={-3} width={2.2} height={6} rx={.6} fill="#fff" /></g></g>}
         {l.state === "stopped" && <circle cx={p.x} cy={p.y} r={r + 4} fill="none" stroke="#71717A" strokeWidth={2} className="powerdown" />}
         {l.state === "waiting" && <g transform={`translate(${p.x + r * .72},${p.y - r * .72})`}><g className="pop"><circle r={7.5} fill="#EA580C" /><text y={3.6} textAnchor="middle" fontSize={10} fontWeight={800} fill="#fff">?</text></g></g>}
         {feel && <g transform={`translate(${p.x - r * .78},${p.y - r * .78})`}><g className="pop"><circle r={11.5} style={{ fill: "var(--card)", stroke: "var(--line)" }} /><text y={4.8} textAnchor="middle" fontSize={13.5}>{feel}</text></g></g>}

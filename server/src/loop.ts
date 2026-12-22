@@ -71,11 +71,40 @@ function trimInput(input: unknown) {
   return o;
 }
 
-/** Pause all: agents finish their current step, then wait here. */
-async function waitWhilePaused(squadId: string) {
-  while ((db.prepare("SELECT paused FROM squads WHERE id = ?").get(squadId) as any)?.paused) await new Promise((r) => setTimeout(r, 500));
+/** One agent's job: k (squad:agent) → the job running now. */
+const runningJobs = new Map<string, string>();
+/** Jobs you stopped: they end after the step they're on. */
+const haltedJobs = new Set<string>();
+/** Agents you paused on their own (squad:agent); the rest of the squad keeps going. */
+const pausedAgents = new Set<string>();
+
+/** Stop one agent's current job. Returns false if it wasn't running. */
+export function haltAgent(squadId: string, agentId: string) {
+  const id = runningJobs.get(key(squadId, agentId));
+  if (!id) return false;
+  haltedJobs.add(id); pausedAgents.delete(key(squadId, agentId));
+  return true;
+}
+export function setAgentPaused(squadId: string, agentId: string, on: boolean) {
+  const k = key(squadId, agentId);
+  if (on === pausedAgents.has(k)) return false;
+  if (on) pausedAgents.add(k); else pausedAgents.delete(k);
+  emit(squadId, on ? "agent.paused" : "agent.resumed", agentId, { by: "you" });
+  return true;
+}
+export function clearPaused(squadId: string) { for (const k of [...pausedAgents]) if (k.startsWith(`${squadId}:`)) pausedAgents.delete(k); }
+export const pausedIn = (squadId: string) => [...pausedAgents].filter((k) => k.startsWith(`${squadId}:`)).map((k) => k.slice(squadId.length + 1));
+/** Agents with a job running in this squad right now. */
+export const busyIn = (squadId: string) => [...runningJobs.keys()].filter((k) => k.startsWith(`${squadId}:`)).map((k) => k.slice(squadId.length + 1));
+const halted = (job: Job) => haltedJobs.has(job.id);
+
+/** Pause all (or this agent): agents finish their current step, then wait here. */
+async function waitWhilePaused(squadId: string, job: Job) {
+  const k = key(squadId, job.agentId);
+  while (((db.prepare("SELECT paused FROM squads WHERE id = ?").get(squadId) as any)?.paused || pausedAgents.has(k)) && !halted(job) && !deletedSquads.has(squadId))
+    await new Promise((r) => setTimeout(r, 500));
   if (deletedSquads.has(squadId)) throw new SquadDeleted();
-  if ((db.prepare("SELECT status FROM squads WHERE id = ?").get(squadId) as any)?.status === "stopped") throw new SquadStopped();
+  if (halted(job) || (db.prepare("SELECT status FROM squads WHERE id = ?").get(squadId) as any)?.status === "stopped") throw new SquadStopped();
 }
 /** Thrown inside a running agent when you press Stop: it ends after its current step, nothing is deleted. */
 export class SquadStopped extends Error { constructor() { super("stopped by you"); } }
@@ -88,7 +117,7 @@ export async function runJob(job: Job): Promise<void> {
   const agent = getAgent(job.agentId);
   if (!agent || agent.kind !== "llm") return;
   const k = key(job.squadId, job.agentId);
-  running.add(k);
+  running.add(k); runningJobs.set(k, job.id);
   emit(job.squadId, "agent.started", agent.id, { jobId: job.id, taskId: job.taskId, kind: job.kind });
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: job.prompt }];
@@ -97,7 +126,7 @@ export async function runJob(job: Job): Promise<void> {
   try {
     for (let step = 0; step < limits().maxIterations; step++) {
       // Ledger: check budgets before every call.
-      await waitWhilePaused(job.squadId);
+      await waitWhilePaused(job.squadId, job);
       // Credits / daily budget / rate limits: wait here, then carry on from this exact step.
       if (holdState()) {
         emit(job.squadId, "agent.waiting", agent.id, { reason: holdState()!.reason, until: holdState()!.until, taskId: job.taskId });
@@ -150,7 +179,7 @@ export async function runJob(job: Job): Promise<void> {
         step--; continue; // retry this same step once the hold ends
       }
       callSucceeded();
-      const stoppedNow = (db.prepare("SELECT status FROM squads WHERE id = ?").get(job.squadId) as any)?.status === "stopped";
+      const stoppedNow = halted(job) || (db.prepare("SELECT status FROM squads WHERE id = ?").get(job.squadId) as any)?.status === "stopped";
       const { cost } = record(job.squadId, job.taskId, agent.id, eff.model, res.usage);
       const said = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join(" ").slice(0, 200);
       emit(job.squadId, "model.call", agent.id, { model: eff.model, cost, usage: res.usage, stop: res.stop_reason, taskId: job.taskId, step, ms: Date.now() - t0, said });
@@ -211,7 +240,7 @@ export async function runJob(job: Job): Promise<void> {
     emit(job.squadId, "agent.error", agent.id, { error: msg });
     if (job.taskId && getTask(job.taskId)?.status !== "done") updateTask(job.taskId, { status: "failed" }, agent.id, msg);
   } finally {
-    running.delete(k);
+    running.delete(k); if (runningJobs.get(k) === job.id) runningJobs.delete(k); haltedJobs.delete(job.id);
     pending.delete(k);
     emit(job.squadId, "agent.finished", agent.id, { jobId: job.id, taskId: job.taskId });
   }

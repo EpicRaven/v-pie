@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useLanes } from "@/components/Graph";
+import { AgentControls } from "@/components/AgentControls";
 import { ago, Avatar, Bar, Icon, modelLabel, StatusChip, useNames } from "@/components/ui";
 import { post, previewUrl, type VEvent } from "@/lib/api";
 import { useSquad } from "@/lib/live";
@@ -90,9 +91,13 @@ function Body({ id, squadId, agent, persona, close }: { id: string; squadId: str
       <button className="btn pri sm" disabled={!msg.trim()} onClick={send}>Send</button>
     </div>}
 
+    {lane && (state === "working" || state === "waiting" || state === "paused") && squadId && <div className="dr-ctl">
+      <span className="muted">{state === "paused" ? `${name(id)} is paused` : `${name(id)} is ${state === "waiting" ? "waiting on you" : "working"}`}</span>
+      <AgentControls squadId={squadId} lane={lane} name={name(id)} />
+    </div>}
     <div className="dr-acts">
       {myTasks.filter((t) => t.status === "failed" || t.status === "blocked").map((t) => <button key={t.id} className="btn sm" onClick={() => retry(t.id)}><Icon name="play" size={12} />Retry “{t.title.slice(0, 28)}{t.title.length > 28 ? "…" : ""}”</button>)}
-      {squadId && squad && squad.status !== "done" && squad.status !== "stopped" && <button className="btn sm" onClick={() => post(`/api/squads/${squadId}/pause`, { paused: !squad.paused })}><Icon name={squad.paused ? "play" : "pause"} size={12} />{squad.paused ? "Resume squad" : "Pause squad"}</button>}
+      {squadId && squad && squad.status !== "stopped" && (squad.status !== "done" || squad.paused) && <button className="btn sm" onClick={() => post(`/api/squads/${squadId}/pause`, { paused: !squad.paused })}><Icon name={squad.paused ? "play" : "pause"} size={12} />{squad.paused ? "Resume squad" : "Pause squad"}</button>}
       <Link className="btn sm" href={`/profile/?agent=${id}#portraits`} onClick={close}><Icon name="edit" size={12} />Portrait & personality</Link>
       {agent?.kind === "llm" && <Link className="btn sm" href="/agents/" onClick={close}><Icon name="agents" size={12} />Agent settings</Link>}
       {agent?.kind === "llm" && <Link className="btn sm" href="/settings/" onClick={close}><Icon name="keys" size={12} />Change model</Link>}

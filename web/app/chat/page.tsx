@@ -6,7 +6,7 @@ import { ApproveAll } from "@/components/ApproveAll";
 import { InboxActions } from "@/components/InboxActions";
 import { Fold, Md } from "@/components/Md";
 import { useTypeAnywhere } from "@/lib/drafts";
-import { StopButton } from "@/components/StopButton";
+import { PauseButton, StopButton } from "@/components/StopButton";
 import { ago, Avatar, clock, colorOf, Icon, Rich, Top, useNames } from "@/components/ui";
 import { post, previewUrl, type InboxItem, type Task, type VEvent } from "@/lib/api";
 import { useComposer } from "@/lib/compose";
@@ -84,6 +84,7 @@ export default function ChatPage() {
   const { events, tasks, squad } = useSquad(squadId);
   const name = useNames();
   const lanes = useLanes(tasks, events);
+  const busyN = lanes.filter((l) => l.state === "working" || l.state === "waiting" || l.state === "paused").length;
   const msgs = useMemo(() => buildChat(events, tasks, name), [events, tasks, name]);
   const typing = lanes.filter((l) => l.state === "working" && l.id !== "you").map((l) => l.id);
   const waiting = lanes.filter((l) => l.state === "waiting").map((l) => l.id);
@@ -124,7 +125,7 @@ export default function ChatPage() {
             <div className="ch-stack">{members.slice(0, 5).map((m, i) => <span key={m} style={{ zIndex: 10 - i }}><Avatar id={m} size="sm" live={typing.includes(m)} wait={waiting.includes(m)} /></span>)}</div>
             <div className="ch-title"><b>{squad.title}</b>
               <small>{typing.length ? <span className="ch-typing">{typing.map(name).join(", ")} {typing.length > 1 ? "are" : "is"} working…</span> : waiting.length ? `${waiting.map(name).join(", ")} waiting on you` : `${members.length} members · ${squad.status === "done" ? "finished" : squad.status}`}</small></div>
-            <div className="ch-acts"><StopButton squad={squad} compact /><Link className="btn sm ghost" href="/build/"><Icon name="build" size={14} /> Live Build</Link></div>
+            <div className="ch-acts"><PauseButton squad={squad} busy={busyN} compact /><StopButton squad={squad} busy={busyN} compact /><Link className="btn sm ghost" href="/build/"><Icon name="build" size={14} /> Live Build</Link></div>
           </header>
           <Thread msgs={msgs} typing={typing} squadId={squadId} />
           <ApproveAll squadId={squadId} count={pending.length} high={pending.filter((i) => i.risk === "high").length} compact />

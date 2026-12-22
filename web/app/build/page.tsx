@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Graph, layout, useHandoffs, useLanes } from "@/components/Graph";
-import { StopButton, useHalt } from "@/components/StopButton";
+import { AgentControls } from "@/components/AgentControls";
+import { PauseButton, StopButton, useHalt } from "@/components/StopButton";
 import { InboxActions } from "@/components/InboxActions";
 import { ago, Avatar, Bar, Empty, Icon, Modal, Rich, Top, useNames, since } from "@/components/ui";
 import { api, post, previewUrl, type InboxItem } from "@/lib/api";
@@ -17,6 +18,7 @@ export default function LiveBuild() {
   const { squadId, squad: meta, openAgent } = useStore();
   const { events, tasks, squad } = useSquad(squadId);
   const lanes = useLanes(tasks, events);
+  const busyN = lanes.filter((l) => l.state === "working" || l.state === "waiting" || l.state === "paused").length;
   const halted = useHalt(squad?.status);
   const handoffs = useHandoffs(events);
   const name = useNames();
@@ -37,9 +39,8 @@ export default function LiveBuild() {
 
   return <>
     <Top title="Live build" chips={<><span className="chip c-acc">{meta?.title ?? squad?.title}</span><span className="chip">{working} agent{working === 1 ? "" : "s"} working</span></>}>
-      <StopButton squad={squad} />
-      <button className="btn" disabled={!squad || squad.status === "done" || squad.status === "stopped"} onClick={() => post(`/api/squads/${squadId}/pause`, { paused: !squad?.paused })}>
-        <Icon name={squad?.paused ? "play" : "pause"} size={13} />{squad?.paused ? "Resume" : "Pause all"}</button>
+      <PauseButton squad={squad} busy={busyN} />
+      <StopButton squad={squad} busy={busyN} />
       <Link className="btn" href="/runs/">Trace</Link>
       <button className="btn pri" onClick={openPreview}><Icon name="external" size={13} />Open preview</button>
     </Top>
@@ -56,6 +57,8 @@ export default function LiveBuild() {
               {l.state === "stopped" && <span className="chip" style={{ marginTop: 6 }}>■ stopped</span>}
               {l.state === "failed" && <span className="chip" style={{ marginTop: 6, background: "var(--red-s)", color: "var(--red)" }}>failed · click to retry</span>}
               {l.state === "waiting" && <span className="chip c-coral" style={{ marginTop: 6 }}>needs you</span>}
+              {l.state === "paused" && <span className="chip st-paused" style={{ marginTop: 6 }}>❚❚ paused</span>}
+              <div className="ncard-ctl"><AgentControls squadId={squadId} lane={l} name={name(l.id)} size="xs" /></div>
               <div style={{ marginTop: 7 }} className={l.state === "working" ? "bar-run" : ""}><Bar value={l.progress} tone={l.state === "waiting" ? "coral" : l.state === "done" ? "green" : ""} /></div>
             </div>;
           })}

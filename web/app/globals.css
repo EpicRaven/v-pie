@@ -1296,3 +1296,30 @@ html[data-mode="dark"] .ch-day span, html[data-mode="dark"] .ch-quick { box-shad
 .apall.auto-only { padding: 3px 4px 3px 12px; border-radius: 999px; font-size: calc(12px * var(--fs, 1)); background: transparent; border-style: dashed }
 .apall.auto-only .btn { height: 24px; padding: 0 9px }
 .apall-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-right: 7px; vertical-align: 1px; animation: pulse 1.8s ease-in-out infinite }
+
+/* Pause / stop one agent or the whole squad */
+.agent-ctl { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; flex-shrink: 0 }
+.ac-btn { display: inline-flex; align-items: center; gap: 5px }
+.ac-pause { color: #B45309 }
+.ac-pause:hover:not(:disabled) { background: #FEF3C7; border-color: #F59E0B }
+.ac-resume { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 40%, transparent) }
+.ac-stop { color: var(--red) }
+.ac-stop:hover:not(:disabled) { background: var(--red-s); border-color: var(--red) }
+.ac-stop.yes { background: var(--red); color: #fff; border-color: var(--red); animation: rise .2s ease-out both }
+.ac-sq { width: 8px; height: 8px; border-radius: 2px; background: currentColor; display: inline-block }
+.wn-row.paused .av { filter: saturate(.4); opacity: .85 }
+.wn-row.paused .wn-txt span { color: #B45309 }
+.ncard-ctl { margin-top: 7px; display: flex }
+.ncard-ctl .agent-ctl { margin-left: 0 }
+.ncard.st-paused { border-color: #F59E0B; background: linear-gradient(180deg, #FFFBEB, var(--card) 70%) }
+.chip.st-paused { background: #FEF3C7; color: #92400E }
+.dr-ctl { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; font-size: calc(12.5px * var(--fs, 1)) }
+.pause-btn { display: inline-flex; align-items: center; gap: 6px; color: #B45309 }
+.pause-btn:hover:not(:disabled) { background: #FEF3C7; border-color: #F59E0B }
+.pause-btn.is-paused { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 45%, transparent); animation: pausepulse 2.2s ease-in-out infinite }
+@keyframes pausepulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acc) 0%, transparent) } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc) 18%, transparent) } }
+html[data-mode="dark"] .ac-pause, html[data-mode="dark"] .pause-btn { color: #FBBF24 }
+html[data-mode="dark"] .ac-pause:hover:not(:disabled), html[data-mode="dark"] .pause-btn:hover:not(:disabled) { background: #3A2E14; border-color: #B45309 }
+html[data-mode="dark"] .ncard.st-paused { background: linear-gradient(180deg, #2B2414, var(--card) 70%); border-color: #92400E }
+html[data-mode="dark"] .chip.st-paused { background: #3A2E14; color: #FCD34D }
+@media (prefers-reduced-motion: reduce) { .pause-btn.is-paused { animation: none } }

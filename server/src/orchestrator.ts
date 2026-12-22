@@ -8,7 +8,7 @@ import { config } from "./config.js";
 import { db, uid } from "./db.js";
 import { snapshot } from "./checkpoints.js";
 import { createItem, resolveItem } from "./inbox.js";
-import { deliver, runJob } from "./loop.js";
+import { busyIn, clearPaused, deliver, haltAgent, runJob, setAgentPaused } from "./loop.js";
 import { brief } from "./recall.js";
 import { limits } from "./cost.js";
 import { createTask, getTask, rollup, updateTask } from "./tasks.js";
@@ -109,7 +109,15 @@ const isStopped = (squadId: string) => (db.prepare("SELECT status FROM squads WH
 export function stopSquad(squadId: string) {
   const sq = db.prepare("SELECT id, title, status FROM squads WHERE id = ?").get(squadId) as { id: string; title: string; status: string } | undefined;
   if (!sq) return null;
-  if (sq.status === "done" || sq.status === "stopped") return sq;
+  if (sq.status === "stopped") return sq;
+  if (sq.status === "done") {
+    // A finished squad you messaged again: stop whoever is answering, keep it "done".
+    const agents = [...new Set([...busyIn(squadId), ...queue.filter((j) => j.squadId === squadId).map((j) => j.agentId)])];
+    for (const a of agents) stopAgent(squadId, a);
+    clearPaused(squadId);
+    return { ...sq, stoppedAgents: agents.length };
+  }
+  clearPaused(squadId);
   let dropped = 0;
   for (let i = queue.length - 1; i >= 0; i--) if (queue[i].squadId === squadId) { queue.splice(i, 1); dropped++; }
   db.prepare("UPDATE squads SET status = 'stopped', paused = 0 WHERE id = ?").run(squadId);
@@ -136,6 +144,22 @@ export function restartSquad(squadId: string) {
       prompt: `TASK: ${root?.detail ?? ""}\n\nBreak this into subtasks with create_subtasks. Available agents: ${rosterLine()}. Then post one short message summarising the plan.` });
   }
   return { ok: true, tasks: stopped.length };
+}
+
+/** Stop one agent: its queued work is dropped, its running job ends after the current step, its open tasks are
+ *  marked stopped (Retry picks them up again) and anything it was waiting on you for is dismissed. The rest of the squad goes on. */
+export function stopAgent(squadId: string, agentId: string) {
+  let dropped = 0;
+  for (let i = queue.length - 1; i >= 0; i--) if (queue[i].squadId === squadId && queue[i].agentId === agentId) { queue.splice(i, 1); dropped++; }
+  const wasRunning = haltAgent(squadId, agentId);
+  setAgentPaused(squadId, agentId, false);
+  const open = db.prepare("SELECT id FROM tasks WHERE squad_id = ? AND agent = ? AND parent_id IS NOT NULL AND status IN ('queued','in_progress','blocked')").all(squadId, agentId) as { id: string }[];
+  for (const t of open) updateTask(t.id, { status: "failed" }, "you", "stopped");
+  for (const i of db.prepare("SELECT id FROM inbox WHERE squad_id = ? AND agent = ? AND status = 'pending'").all(squadId, agentId) as { id: string }[])
+    resolveItem(i.id, { decision: "dismissed", response: "you stopped this agent" });
+  if (!wasRunning && (dropped || open.length)) emit(squadId, "agent.stopped", agentId, { reason: "stopped by you" });
+  audit("agent.stopped", "you", { squadId, agent: agentId, tasks: open.length, dropped });
+  return { running: wasRunning, tasks: open.length, dropped };
 }
 
 export function setPaused(squadId: string, paused: boolean) {

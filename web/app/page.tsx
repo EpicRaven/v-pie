@@ -8,7 +8,8 @@ import { post, previewUrl, type InboxItem, type Task, type VEvent } from "@/lib/
 import { useSquad, useTick } from "@/lib/live";
 import { useStore } from "@/lib/store";
 import { REACTIONS } from "@/lib/mood";
-import { StopButton, useHalt } from "@/components/StopButton";
+import { PauseButton, StopButton, useHalt } from "@/components/StopButton";
+import { AgentControls } from "@/components/AgentControls";
 import { useComposer } from "@/lib/compose";
 import { useTypeAnywhere } from "@/lib/drafts";
 import { ApproveAll } from "@/components/ApproveAll";
@@ -41,7 +42,7 @@ export default function FeedPage() {
 
   const root = tasks.find((t) => !t.parentId);
   const subs = tasks.filter((t) => t.parentId);
-  const active = lanes.filter((l) => l.state === "working" || l.state === "waiting").map((l) => l.id);
+  const active = lanes.filter((l) => l.state === "working" || l.state === "waiting" || l.state === "paused").map((l) => l.id);
   const status = !squad ? null : squad.status === "stopped" ? "stopped" : squad.paused ? "paused" : squad.status === "done" ? "done" : subs.some((t) => t.status === "blocked") ? "needs you" : "building";
   const elapsed = squad ? Date.now() - squad.created_at : 0;
   const p = root?.progress ?? 0;
@@ -60,7 +61,8 @@ export default function FeedPage() {
     </>}>
       <input className="search" placeholder="Search posts, agents, files…" value={q} onChange={(e) => setQ(e.target.value)} />
       {active.length > 0 && <div className="stack">{active.slice(0, 5).map((a) => <Avatar key={a} id={a} size="sm" live />)}</div>}
-      <StopButton squad={squad} />
+      <PauseButton squad={squad} busy={active.length} />
+      <StopButton squad={squad} busy={active.length} />
       {squad && <button className="btn sm ghost danger icon-btn" title={squad.status === "done" ? "Delete this task" : "Stop and delete this task"} onClick={() => deleteSquad(squad)}>
         <Icon name="trash" size={14} /> Delete</button>}
     </Top>
@@ -73,7 +75,7 @@ export default function FeedPage() {
           <div className="col" style={{ gap: 8, alignItems: "center" }}>{EXAMPLES.map((x) => <ExampleButton key={x} text={x} onNew={setSquadId} />)}</div>
         </Empty></div>}
         {!q && squad && <Launch events={events} lanes={lanes} done={squad.status === "done" || squad.status === "stopped"} />}
-        {!q && <WorkingNow lanes={lanes} name={name} />}
+        {!q && <WorkingNow lanes={lanes} name={name} squadId={squadId} />}
         {shown.map((it) => <div key={it.key} className="rise">{it.node}</div>)}
         {squadId && !items.length && <div className="card pad"><Empty title="Loading the squad…" /></div>}
       </section>
@@ -138,15 +140,16 @@ function StoppedCard({ e }: { e: VEvent }) {
 const Dots = () => <span className="dots" aria-label="working"><i /><i /><i /></span>;
 
 /** Who is busy right now, pinned above the feed while the squad runs. */
-function WorkingNow({ lanes, name }: { lanes: ReturnType<typeof useLanes>; name: (id: string) => string }) {
+function WorkingNow({ lanes, name, squadId }: { lanes: ReturnType<typeof useLanes>; name: (id: string) => string; squadId?: string | null }) {
   const { openAgent } = useStore();
-  const busy = lanes.filter((l) => l.state === "working" || l.state === "waiting");
+  const busy = lanes.filter((l) => l.state === "working" || l.state === "waiting" || l.state === "paused");
   if (!busy.length) return null;
   return <div className="card working-now">
     {busy.slice(0, 4).map((l) => <div key={l.id} className={`wn-row clickable ${l.state}`} onClick={() => openAgent(l.id)}>
       <Avatar id={l.id} size="sm" live={l.state === "working"} wait={l.state === "waiting"} />
-      <div className="wn-txt"><b>{name(l.id)}</b> <span>{l.state === "waiting" ? "is waiting on you" : "is working"}</span>{l.state === "working" && <Dots />}
+      <div className="wn-txt"><b>{name(l.id)}</b> <span>{l.state === "waiting" ? "is waiting on you" : l.state === "paused" ? "is paused" : "is working"}</span>{l.state === "working" && <Dots />}
         <div className="wn-act">{l.activity || "thinking…"}</div></div>
+      <AgentControls squadId={squadId} lane={l} name={name(l.id)} />
     </div>)}
     {busy.length > 4 && <div className="hint">+{busy.length - 4} more</div>}
   </div>;
