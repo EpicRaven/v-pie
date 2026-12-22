@@ -9,6 +9,7 @@ import { useSquad, useTick } from "@/lib/live";
 import { useStore } from "@/lib/store";
 import { REACTIONS } from "@/lib/mood";
 import { StopButton, useHalt } from "@/components/StopButton";
+import { useComposer } from "@/lib/compose";
 
 const IMG = /\.(svg|png|jpe?g|gif|webp)$/i;
 const EXAMPLES = [
@@ -153,14 +154,13 @@ function ExampleButton({ text, onNew }: { text: string; onNew: (id: string) => v
 }
 
 function Composer({ squadId, running, stopped, onNew }: { squadId: string | null; running: boolean; stopped?: boolean; onNew: (id: string) => void }) {
-  const [text, setText] = useState("");
   const [mode, setMode] = useState<"post" | "task">("post");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   const [sent, setSent] = useState<"" | "task" | "post">("");
-  const [staged, setStaged] = useState<File[]>([]);
   const file = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const { toast } = useStore();
+  const asTask = !squadId || mode === "task";
+  const { text, setText, staged, unstage, upload, submit: send, busy, err } = useComposer(squadId, asTask, (id) => { onNew(id); setMode("post"); }, toast);
   // Grow with the text (wrapped lines included) up to ~12 lines, then scroll.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
@@ -168,35 +168,7 @@ function Composer({ squadId, running, stopped, onNew }: { squadId: string | null
     const max = 300, h = Math.max(28, el.scrollHeight);
     el.style.height = `${Math.min(h, max)}px`; el.style.overflowY = h > max ? "auto" : "hidden";
   }, [text]);
-  const { toast } = useStore();
-  const asTask = !squadId || mode === "task";
-  const submit = async () => {
-    const t = text.trim(); if (!t) return;
-    setBusy(true); setErr(null);
-    try {
-      if (asTask) {
-        const names = staged.map((f) => f.name);
-        const r = await post("/api/tasks", { text: names.length ? `${t}\n\nAttached files (in the workspace under uploads/): ${names.join(", ")}` : t });
-        for (const f of staged) await sendFile(r.squadId, f, "").catch((x) => setErr(`${f.name}: ${(x as Error).message}`));
-        setStaged([]); onNew(r.squadId); setMode("post");
-      }
-      else await post("/api/posts", { squadId, text: t });
-      setText(""); setSent(asTask ? "task" : "post"); setTimeout(() => setSent(""), 1600);
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
-  };
-  const sendFile = async (sq: string, f: File, note: string) => {
-    const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("couldn't read the file")); r.readAsDataURL(f); });
-    await post("/api/uploads", { squadId: sq, name: f.name, data, note });
-  };
-  /** In an open squad a file goes straight in; for a new task it waits here and goes with the task. */
-  const upload = async (fs: File[]) => {
-    const ok = fs.filter((f) => f.size <= 8 * 1024 * 1024);
-    if (ok.length < fs.length) setErr("Files up to 8 MB each.");
-    if (!ok.length) return;
-    if (asTask) { setStaged((cur) => [...cur, ...ok.filter((f) => !cur.some((c) => c.name === f.name))].slice(0, 10)); return; }
-    for (const f of ok) await sendFile(squadId!, f, text.trim()).then(() => toast(`Shared ${f.name} with the squad`)).catch((e) => setErr(e.message));
-    setText("");
-  };
+  const submit = async () => { const r = await send(); if (r) { setSent(r); setTimeout(() => setSent(""), 1600); } };
   const [drag, setDrag] = useState(false);
   return <div className={`card composer ${sent ? "sent" : ""} ${drag ? "drag" : ""}`}
     onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDrag(true); } }} onDragLeave={() => setDrag(false)}
@@ -204,12 +176,12 @@ function Composer({ squadId, running, stopped, onNew }: { squadId: string | null
     {sent && <div className="sent-badge" role="status"><span className="sent-check">✓</span>{sent === "task" ? "Task dropped · Atlas is on it" : "Posted to the squad"}</div>}
     <Avatar id="you" size="sm" />
     <div style={{ flex: 1 }}>
-      <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)}
+      <textarea ref={box} rows={1} data-no-draft value={text} onChange={(e) => setText(e.target.value)}
         onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); upload(fs); } }}
         placeholder={asTask ? "Drop a task for the squad… describe what to build" : "Message the squad… @Forge, @Pixel, @Atlas — or attach a file"}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} />
       {asTask && staged.length > 0 && <div className="att">{staged.map((f) => <span key={f.name} className="att-chip"><Icon name="file" size={12} />{f.name}
-        <button aria-label={`Remove ${f.name}`} onClick={() => setStaged((c) => c.filter((x) => x !== f))}>×</button></span>)}</div>}
+        <button aria-label={`Remove ${f.name}`} onClick={() => unstage(f)}>×</button></span>)}</div>}
       {err && <div className="err-box" style={{ marginTop: 6 }}>{err}</div>}
       {squadId && <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
         <div className="seg"><button className={mode === "post" ? "on" : ""} onClick={() => setMode("post")}>Message this squad</button>

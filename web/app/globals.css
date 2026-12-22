@@ -1087,3 +1087,145 @@ html[data-mode="dark"] .art-ic.k-doc { background: rgba(251,191,36,.12); color: 
 .disp-val { width: 46px; text-align: right; font-variant-numeric: tabular-nums }
 .disp-prev { margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--ink2) }
 kbd { font-family: var(--mono); font-size: calc(11px * var(--fs, 1)); padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--bg) }
+
+/* ---------- Back button ---------- */
+.back-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 30px; padding: 0 10px 0 6px; margin-left: -8px; border-radius: 8px; border: 1px solid transparent;
+  color: var(--ink2); font-weight: 600; font-size: calc(12.5px * var(--fs, 1)); transition: background .15s, border-color .15s, color .15s; animation: backIn .28s cubic-bezier(.2,.8,.2,1) both }
+.back-btn:hover { background: var(--line2); color: var(--ink); border-color: var(--line) }
+.back-btn:hover svg { transform: translateX(-2px) } .back-btn svg { transition: transform .15s }
+.back-btn .back-lbl { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.top .back-btn + h1 { padding-left: 10px; border-left: 1px solid var(--line) }
+@keyframes backIn { from { opacity: 0; transform: translateX(6px) } }
+@media (max-width: 900px) { .back-btn .back-lbl { display: none } }
+
+/* ---------- Squad Chat ---------- */
+.chat-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) }
+.chat-list { border-right: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; min-height: 0 }
+.cl-head { display: flex; gap: 8px; padding: 14px 14px 10px; border-bottom: 1px solid var(--line2) }
+.cl-head .in { flex: 1; min-width: 0; padding: 7px 10px }
+.cl-items { flex: 1; overflow-y: auto; padding: 6px }
+.cl-item { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px; border-radius: 10px; transition: background .15s; animation: clIn .3s cubic-bezier(.2,.8,.2,1) both }
+.cl-item:hover { background: var(--line2) }
+.cl-item.on { background: var(--acc-s) }
+.cl-item.on::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--acc); animation: barIn .25s ease both }
+.cl-av { position: relative; flex: none }
+.cl-live { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; background: #22C55E; border: 2px solid var(--card); animation: pulse 1.6s ease-in-out infinite }
+.cl-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.cl-top { display: flex; gap: 8px; align-items: baseline } .cl-top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--fs, 1)) }
+.cl-top small, .cl-sub { color: var(--ink3); font-size: calc(11.5px * var(--fs, 1)) } .cl-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2) }
+@keyframes clIn { from { opacity: 0; transform: translateX(-8px) } }
+@keyframes barIn { from { transform: scaleY(0) } }
+
+.chat-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative }
+.ch-head { display: flex; align-items: center; gap: 12px; padding: 12px 22px; border-bottom: 1px solid var(--line); background: var(--card); flex: none }
+.ch-stack { display: flex } .ch-stack > span { margin-left: -8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--card); animation: popIn .35s cubic-bezier(.3,1.5,.5,1) both }
+.ch-stack > span:first-child { margin-left: 0 } .ch-stack > span:nth-child(2) { animation-delay: .05s } .ch-stack > span:nth-child(3) { animation-delay: .1s } .ch-stack > span:nth-child(4) { animation-delay: .15s }
+.ch-title { flex: 1; min-width: 0; display: flex; flex-direction: column } .ch-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ch-title small { color: var(--ink3); font-size: calc(12px * var(--fs, 1)) }
+.ch-typing { color: var(--acc); font-weight: 600; animation: fadeBlink 1.8s ease-in-out infinite }
+.ch-acts { display: flex; gap: 8px; align-items: center }
+@keyframes popIn { from { opacity: 0; transform: scale(.4) } }
+@keyframes fadeBlink { 50% { opacity: .55 } }
+
+.ch-thread-wrap { flex: 1; min-height: 0; position: relative }
+.ch-thread { position: absolute; inset: 0; overflow-y: auto; padding: 18px 26px 26px; display: flex; flex-direction: column; gap: 2px; scroll-behavior: auto }
+.ch-day { display: flex; justify-content: center; margin: 14px 0 8px }
+.ch-day span { font-size: calc(11.5px * var(--fs, 1)); font-weight: 650; color: var(--ink2); background: var(--card); border: 1px solid var(--line); padding: 3px 11px; border-radius: 999px; box-shadow: 0 4px 12px -8px rgba(0,0,0,.25) }
+.ch-sys { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 8px 0; font-size: calc(12px * var(--fs, 1)); color: var(--ink2) }
+.ch-sys span { background: var(--line2); padding: 4px 12px; border-radius: 999px; max-width: 80%; text-align: center }
+.ch-sys.good span { background: var(--green-s); color: var(--green) } .ch-sys.bad span { background: var(--red-s); color: var(--red) } .ch-sys.stop span { background: var(--line2); color: var(--ink2) }
+.ch-sys time { color: var(--ink3); font-size: calc(10.5px * var(--fs, 1)) }
+.ch-sys.fresh { animation: sysIn .4s cubic-bezier(.2,.8,.2,1) both }
+@keyframes sysIn { from { opacity: 0; transform: scale(.9) } }
+
+.ch-row { display: flex; gap: 8px; align-items: flex-end; max-width: 76%; position: relative }
+.ch-row.first { margin-top: 10px }
+.ch-row.mine { align-self: flex-end; flex-direction: row-reverse }
+.ch-avcol { width: 30px; flex: none; align-self: flex-start; margin-top: 18px } .ch-row.mine .ch-avcol { display: none }
+.ch-avbtn { border-radius: 50%; transition: transform .15s } .ch-avbtn:hover { transform: scale(1.08) }
+.ch-col { display: flex; flex-direction: column; min-width: 0; align-items: flex-start } .ch-row.mine .ch-col { align-items: flex-end }
+.ch-name { font-size: calc(12px * var(--fs, 1)); font-weight: 650; margin: 0 0 3px 4px } .ch-on { color: var(--ink3); font-weight: 500 }
+.bubble { background: var(--card); border: 1px solid var(--line); padding: 8px 13px; border-radius: 18px; line-height: 1.45; word-break: break-word; box-shadow: 0 1px 1px rgba(0,0,0,.03); max-width: 100% }
+.ch-row.them .bubble { border-top-left-radius: 6px } .ch-row.them:not(.first) .bubble { border-top-left-radius: 6px; border-bottom-left-radius: 6px } .ch-row.them.last .bubble { border-bottom-left-radius: 18px }
+.ch-row.mine .bubble { background: var(--acc); border-color: var(--acc); color: #fff; border-top-right-radius: 6px }
+.ch-row.mine:not(.first) .bubble { border-bottom-right-radius: 6px } .ch-row.mine.last .bubble { border-bottom-right-radius: 18px }
+.ch-row.mine .bubble .tag, .ch-row.mine .bubble a { color: #fff; background: rgba(255,255,255,.18) }
+.ch-row:not(.first) { margin-top: 2px }
+.ch-time { font-size: calc(10.5px * var(--fs, 1)); color: var(--ink3); margin: 3px 6px 6px }
+.ch-row.fresh.them { animation: bubIn .42s cubic-bezier(.25,1.3,.5,1) both; transform-origin: 0 100% }
+.ch-row.fresh.me { animation: bubMe .42s cubic-bezier(.25,1.3,.5,1) both; transform-origin: 100% 100% }
+@keyframes bubIn { from { opacity: 0; transform: translate(-10px, 10px) scale(.85) } }
+@keyframes bubMe { from { opacity: 0; transform: translate(10px, 18px) scale(.85) } }
+
+.bubble.file { display: flex; align-items: center; gap: 10px; padding: 8px; text-decoration: none; color: var(--ink); transition: transform .15s, box-shadow .15s }
+.bubble.file:hover { transform: translateY(-1px); box-shadow: 0 8px 20px -12px rgba(0,0,0,.35) }
+.bubble.file img { width: 220px; max-height: 160px; object-fit: cover; border-radius: 12px; background: #fff; display: block }
+.bubble.file:has(img) { flex-direction: column; align-items: stretch }
+.bubble.file .fi { width: 38px; height: 38px; border-radius: 10px; background: var(--acc-s); color: var(--acc); display: grid; place-items: center; flex: none }
+.bubble.file .fn { display: flex; flex-direction: column; min-width: 0; padding: 0 4px } .bubble.file .fn b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--fs, 1)) }
+.bubble.file .fn small { color: var(--ink3) }
+.ch-row.mine .bubble.file { background: var(--card); border-color: var(--acc-b); color: var(--ink) }
+.bubble.ask { border-color: var(--coral-b, #FDBA74); background: color-mix(in srgb, var(--coral, #EA580C) 6%, var(--card)); display: flex; flex-direction: column; gap: 8px; min-width: 280px }
+.bubble.ask.pending { animation: askGlow 2.2s ease-in-out infinite }
+@keyframes askGlow { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--coral, #EA580C) 14%, transparent) } }
+
+.bubble.typing { display: inline-flex; gap: 4px; padding: 12px 14px; animation: bubIn .3s ease both }
+.bubble.typing i, .ch-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink3); animation: tdot 1.2s ease-in-out infinite }
+.bubble.typing i:nth-child(2), .ch-dots i:nth-child(2) { animation-delay: .15s } .bubble.typing i:nth-child(3), .ch-dots i:nth-child(3) { animation-delay: .3s }
+@keyframes tdot { 0%, 60%, 100% { transform: translateY(0); opacity: .45 } 30% { transform: translateY(-5px); opacity: 1 } }
+.typing-row { margin-top: 10px }
+.ch-empty { flex: 1; display: grid; place-items: center } .ch-dots { display: inline-flex; gap: 5px }
+
+.ch-rx { display: flex; gap: 4px; margin: 3px 4px 0; flex-wrap: wrap } .ch-rx.mine { justify-content: flex-end }
+.ch-rxc { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: calc(13px * var(--fs, 1)); animation: popIn .3s cubic-bezier(.3,1.6,.5,1) both }
+.ch-rxc.mine { border-color: var(--acc-b); background: var(--acc-s) } .ch-rxc small { font-size: calc(11px * var(--fs, 1)); color: var(--ink2); font-weight: 650 }
+.ch-quick { position: absolute; top: -14px; right: -8px; display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 20px -10px rgba(0,0,0,.3);
+  opacity: 0; pointer-events: none; transform: translateY(4px) scale(.95); transition: opacity .15s, transform .15s; z-index: 3 }
+.ch-quick.mine { right: auto; left: -8px }
+.ch-row:hover .ch-quick, .ch-row:focus-within .ch-quick { opacity: 1; pointer-events: auto; transform: none }
+.ch-quick button { width: 28px; height: 28px; border-radius: 50%; font-size: 15px; transition: transform .12s, background .12s }
+.ch-quick button:hover { transform: scale(1.25); background: var(--line2) }
+
+.ch-new { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--acc); color: #fff; font-weight: 650; font-size: calc(12.5px * var(--fs, 1));
+  padding: 7px 14px; border-radius: 999px; box-shadow: 0 10px 24px -10px var(--acc); animation: newBob 1.6s ease-in-out infinite; z-index: 4 }
+@keyframes newBob { 50% { transform: translate(-50%, -4px) } }
+
+.ch-compose { flex: none; padding: 10px 22px 16px; position: relative; border-top: 1px solid var(--line); background: var(--card); transition: background .15s }
+.ch-compose.drag { background: var(--acc-s) }
+.ch-bar { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line); border-radius: 22px; padding: 5px 5px 5px 6px; background: var(--bg); transition: border-color .15s, box-shadow .15s }
+.ch-bar:focus-within { border-color: var(--acc-b); box-shadow: 0 0 0 4px var(--acc-s) }
+.ch-bar textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; padding: 8px 4px; line-height: 1.4 }
+.ch-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--ink2); flex: none; transition: background .15s, color .15s, transform .15s }
+.ch-ic:hover { background: var(--line2); color: var(--ink); transform: rotate(-12deg) }
+.ch-send { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--line); color: var(--ink3); transition: background .2s, color .2s, transform .2s; overflow: hidden }
+.ch-send.ready { background: var(--acc); color: #fff; transform: scale(1.04); box-shadow: 0 6px 16px -8px var(--acc) }
+.ch-send.ready:hover { transform: scale(1.1) rotate(-8deg) }
+.ch-send.fly svg { animation: planeFly .65s cubic-bezier(.5,0,.3,1) both }
+@keyframes planeFly { 45% { transform: translate(26px, -26px) scale(.7); opacity: 0 } 46% { transform: translate(-26px, 26px) scale(.7); opacity: 0 } 100% { transform: none; opacity: 1 } }
+.ch-att { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 8px } .ch-att .att-chip { animation: popIn .3s cubic-bezier(.3,1.5,.5,1) both }
+.ch-note { margin: 0 4px 8px } .ch-compose .err-box { margin-bottom: 8px }
+.ch-mention { position: absolute; left: 22px; bottom: calc(100% - 6px); min-width: 240px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px;
+  box-shadow: 0 16px 36px -16px rgba(0,0,0,.35); animation: menuUp .18s ease both; z-index: 5 }
+.ch-mention button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border-radius: 8px; text-align: left }
+.ch-mention button.on, .ch-mention button:hover { background: var(--acc-s) } .ch-mention small { color: var(--ink3); margin-left: auto }
+@keyframes menuUp { from { opacity: 0; transform: translateY(6px) } }
+
+.ch-welcome { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; gap: 10px }
+.ch-welcome h2 { margin: 14px 0 0; font-size: calc(22px * var(--fs, 1)); letter-spacing: -.4px; animation: rise .4s .05s ease both }
+.ch-welcome p { margin: 0; max-width: 460px; color: var(--ink2); animation: rise .4s .12s ease both }
+.cw-orb { position: relative; width: 84px; height: 84px; display: grid; place-items: center }
+.cw-orb i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--acc); opacity: 0; animation: orbRing 2.6s ease-out infinite }
+.cw-orb i:nth-child(3) { animation-delay: 1.3s }
+@keyframes orbRing { 0% { transform: scale(.7); opacity: .55 } 100% { transform: scale(1.5); opacity: 0 } }
+.cw-ex { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; width: 100%; max-width: 460px }
+.cw-chip { padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); text-align: left; font-weight: 550; animation: rise .4s cubic-bezier(.2,.8,.2,1) both;
+  transition: border-color .15s, transform .15s, box-shadow .15s }
+.cw-chip:hover { border-color: var(--acc-b); transform: translateY(-2px); box-shadow: 0 10px 22px -14px var(--acc) }
+@media (max-width: 960px) { .chat-wrap { grid-template-columns: 1fr } .chat-list { display: none } .ch-row { max-width: 92% } }
+@media (prefers-reduced-motion: reduce) {
+  .back-btn, .cl-item, .cl-item.on::before, .ch-stack > span, .ch-typing, .ch-sys.fresh, .ch-row.fresh, .bubble.typing, .bubble.typing i, .ch-dots i, .ch-rxc, .ch-new, .ch-send.fly svg,
+  .ch-att .att-chip, .ch-mention, .ch-welcome h2, .ch-welcome p, .cw-orb i, .cw-chip, .bubble.ask.pending, .cl-live { animation: none !important }
+}
+
+html[data-mode="dark"] .ch-row.mine .bubble.file { background: var(--card) }
+html[data-mode="dark"] .ch-day span, html[data-mode="dark"] .ch-quick { box-shadow: 0 6px 16px -8px rgba(0,0,0,.6) }

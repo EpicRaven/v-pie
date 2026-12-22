@@ -1,4 +1,5 @@
 "use client";
+import { BackButton } from "@/lib/nav";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/lib/store";
 import { defaultTraits, normalize, Portrait, type Traits } from "@/lib/pfp";
@@ -77,7 +78,7 @@ export function StatusChip({ status }: { status: string }) {
 }
 
 export function Top({ title, sub, children, chips }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; chips?: ReactNode }) {
-  return <div className="top"><h1>{title}</h1>{chips}{sub && <span className="sub">{sub}</span>}<div className="right">{children}</div></div>;
+  return <div className="top"><BackButton /><h1>{title}</h1>{chips}{sub && <span className="sub">{sub}</span>}<div className="right">{children}</div></div>;
 }
 
 export function Modal({ title, onClose, children, foot, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean }) {
@@ -109,6 +110,9 @@ const P: Record<string, ReactNode> = {
   palette: <><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10.5" cy="7.5" r="1" /><circle cx="15" cy="7.5" r="1" /></>,
   trash: <><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" /><path d="M10 11v5.5M14 11v5.5" /></>,
   feed: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></>,
+  chat: <><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9.5h8M8 12.5h5" /></>,
+  send: <><path d="M4 12 20 4l-6 16-3-7z" /><path d="m11 13 9-9" /></>,
+  smile: <><circle cx="12" cy="12" r="8.5" /><path d="M8.5 14a4 4 0 0 0 7 0M9 9.5v.01M15 9.5v.01" /></>,
   build: <><circle cx="12" cy="5" r="2.2" /><circle cx="5" cy="18" r="2.2" /><circle cx="19" cy="18" r="2.2" /><path d="M11 7 6.2 16M13 7l4.8 9M7.3 18h9.4" /></>,
   inbox: <><path d="M4 13h4l1.5 3h5L16 13h4" /><path d="M5 5h14l1 8v6H4v-6z" /></>,
   review: <><path d="M7 4v12M7 16a3 3 0 1 0 0 .01M17 20V9a4 4 0 0 0-4-4h-2" /><path d="m13 3-2 2 2 2" /></>,

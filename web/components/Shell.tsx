@@ -10,10 +10,12 @@ import { StoreProvider, useStore } from "@/lib/store";
 import { Avatar, Icon, usd } from "./ui";
 import { useApi, useTick } from "@/lib/live";
 import { post } from "@/lib/api";
+import { useNavTracker } from "@/lib/nav";
+import { useFieldDrafts } from "@/lib/drafts";
 
 const NAV: { group: string; items: { href: string; label: string; icon: string; badge?: "inbox" | "connections" | "review" }[] }[] = [
   { group: "Workspace", items: [
-    { href: "/", label: "Squad Feed", icon: "feed" }, { href: "/build/", label: "Live Build", icon: "build" }, { href: "/artifacts/", label: "Artifacts", icon: "file" },
+    { href: "/", label: "Squad Feed", icon: "feed" }, { href: "/chat/", label: "Squad Chat", icon: "chat" }, { href: "/build/", label: "Live Build", icon: "build" }, { href: "/artifacts/", label: "Artifacts", icon: "file" },
     { href: "/inbox/", label: "Inbox", icon: "inbox", badge: "inbox" }, { href: "/review/", label: "Review", icon: "review" },
   ] },
   { group: "Build", items: [
@@ -108,6 +110,8 @@ function HoldBanner() {
   </div>;
 }
 
+function Keepers() { useNavTracker(); useFieldDrafts(); return null; }
+
 export function Shell({ children }: { children: ReactNode }) {
-  return <StoreProvider><div className="app"><Rail /><main className="main"><HoldBanner />{children}</main></div><AgentPanel /></StoreProvider>;
+  return <StoreProvider><Keepers /><div className="app"><Rail /><main className="main"><HoldBanner />{children}</main></div><AgentPanel /></StoreProvider>;
 }
